@@ -6,6 +6,9 @@ import MetricGuide from "../components/MetricGuide";
 import StrategyRatings from "../components/StrategyRatings";
 import StrategyBreakdown from "../components/StrategyBreakdown";
 import MetricImpact from "../components/MetricImpact";
+import BestThresholds from "../components/BestThresholds";
+
+type View = "split" | "impact" | "best";
 import { useGameFilter } from "../components/GameFilter";
 import { useCompetition } from "../App";
 import { leagueName } from "../analysisFilters";
@@ -208,19 +211,25 @@ export default function StrategiesPage() {
     () => suggestName(s.market, s.rules, (saved.data ?? []).filter((x) => x.id !== s.id).map((x) => x.name)),
     [s.market, s.rules, s.id, saved.data]);
   const [resultName, setResultName] = useState<{ name: string; suggested: string } | null>(null);
-  const [analysis, setAnalysis] = useState<"split" | "impact">("split");
+  const [analysis, setAnalysis] = useState<View>("split");
   /** Klasse aus „Einfluss der Metriken“ als Bedingung „name von … bis …“ übernehmen. */
   const addMetricRange = (name: string, lo: number, hi: number) => {
     const r4 = (v: number) => Math.round(v * 10000) / 10000;
     setS({ ...s, rules: [...s.rules, { formula: `${name} >= ${r4(lo)}` }, { formula: `${name} <= ${r4(hi)}` }] });
   };
-  const run = async (view?: "split" | "impact") => {
+  /** Beste Schwelle übernehmen und gleich neu rechnen, damit die nächste Bedingung gesucht werden kann. */
+  const addThreshold = (formula: string) => {
+    const next = { ...s, rules: [...s.rules, { formula }] };
+    setS(next);
+    run("best", next);
+  };
+  const run = async (view?: View, strat: Strategy = s) => {
     setError(null);
     setRunning(true);
     if (view) setAnalysis(view);
     try {
-      setResult(await api.backtest(s, compIds, excludeErrors));
-      setResultName({ name: s.name, suggested });
+      setResult(await api.backtest(strat, compIds, excludeErrors));
+      setResultName({ name: strat.name, suggested });
       // Ergebnis zeigen: zum Backtest herunterscrollen
       setTimeout(() => document.getElementById(view ? "analysis-tabs" : "backtest-result")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
     } catch (e: any) {
@@ -436,6 +445,8 @@ export default function StrategiesPage() {
             {error && <span className="neg small">{error}</span>}
             <button className="secondary" onClick={() => run("impact")} disabled={running || !compIds.length}
               title="Backtest rechnen und direkt den Einfluss jeder Metrik auf den Profit zeigen">Einfluss der Metriken</button>
+            <button className="secondary" onClick={() => run("best")} disabled={running || !compIds.length}
+              title="Backtest rechnen und für jede Metrik die beste zusätzliche Schwelle suchen">Bester Schwellenwert</button>
             <button onClick={() => run()} disabled={running || !compIds.length}>{running ? "Rechne …" : "Backtest"}</button>
             <button className="secondary" onClick={save}>Speichern</button>
             {s.id && <button className="secondary" onClick={() => { setS({ ...s, id: undefined, name: `${s.name} (Kopie)` }); setResult(null); }}>Als neue Strategie kopieren</button>}
@@ -503,11 +514,14 @@ export default function StrategiesPage() {
           <div className="tabs-row" id="analysis-tabs">
             <button className={analysis === "split" ? "" : "secondary"} onClick={() => setAnalysis("split")}>Aufteilung nach Linie und Quote</button>
             <button className={analysis === "impact" ? "" : "secondary"} onClick={() => setAnalysis("impact")}>Einfluss der Metriken</button>
+            <button className={analysis === "best" ? "" : "secondary"} onClick={() => setAnalysis("best")}>Bester Schwellenwert</button>
             <span className="small muted">Beides rechnet mit genau den Spielen, auf die deine Strategie passt.</span>
           </div>
           {analysis === "split" ? (
             <StrategyBreakdown strategy={s} compIds={compIds} excludeErrors={excludeErrors}
               lineRanges={meta.data?.line_ranges} oddsRanges={meta.data?.odds_ranges} hdpRanges={meta.data?.hdp_ranges} onApply={applyRange} />
+          ) : analysis === "best" ? (
+            <BestThresholds strategy={s} compIds={compIds} excludeErrors={excludeErrors} names={names} onAdd={addThreshold} />
           ) : (
             <MetricImpact strategy={s} compIds={compIds} excludeErrors={excludeErrors} names={names}
               markets={meta.data?.markets ?? {}} legacyNames={meta.data?.legacy_names ?? []} onAdd={addMetricRange} />

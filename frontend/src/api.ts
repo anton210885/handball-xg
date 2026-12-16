@@ -189,6 +189,18 @@ export type GridDetailIn = {
   competition_ids: number[]; exclude_errors: boolean; market: string; side: string;
   odds_range: [number, number]; line_range: [number, number] | null; min_games: number;
 };
+export type ThresholdPart = {
+  bets: number; wins: number; hit_rate: number | null; profit: number; roi: number | null;
+  roi_low: number | null; roi_high: number | null; avg_odds: number | null;
+};
+export type ThresholdMetric = {
+  name: string; op: ">=" | "<="; value: number; formula: string; learn: ThresholdPart; test: ThresholdPart | null;
+  total: ThresholdPart; gain: number; light: "green" | "yellow" | "red" | "grey"; light_reason: string;
+};
+export type ThresholdResult = {
+  market: string; test_season: string | null; seasons: string[]; min_bets: number; tested: number;
+  base: { learn: ThresholdPart; test: ThresholdPart | null; total: ThresholdPart }; metrics: ThresholdMetric[];
+};
 export type Strategy = { id?: number; name: string; market: string; rules: Rule[]; min_games: number; notes?: string | null; min_odds?: number | null; max_odds?: number | null; stake?: number; archived?: boolean };
 export type MetricDetails = { label: string; description: string; formula: string; source: string; timing: string };
 export type AuditExample = { game_id: number; start: string; side: string; team: string; game: string; metric: string; value: number | string | null; expected: number | string | null };
@@ -354,6 +366,11 @@ export const api = {
     }),
   strategyGrid: (body: GridIn) => request<GridResult>("/strategies/grid", { method: "POST", body: JSON.stringify(body) }),
   strategyGridDetail: (body: GridDetailIn) => request<GridDetail>("/strategies/grid/detail", { method: "POST", body: JSON.stringify(body) }),
+  strategyThresholds: (strategy: Strategy, competition_ids: number[], excludeErrors: boolean, testSeason: string | null, minBets: number) =>
+    request<ThresholdResult>("/strategies/thresholds", {
+      method: "POST",
+      body: JSON.stringify({ strategy, competition_ids, exclude_errors: excludeErrors, test_season: testSeason, min_bets: minBets }),
+    }),
   strategyRate: (competition_ids: number[], excludeErrors: boolean, testSeason: string | null) =>
     request<StrategyRateResult>("/strategies/rate", { method: "POST", body: JSON.stringify({ competition_ids, exclude_errors: excludeErrors, test_season: testSeason }) }),
   strategySummary: (competition_ids: number[]) =>

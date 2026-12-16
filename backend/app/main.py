@@ -687,6 +687,33 @@ def strategy_metric_impact(body: ImpactIn, session: Session = Depends(get_sessio
     return _round_all(res, 4)
 
 
+class ThresholdIn(BaseModel):
+    strategy: StrategyIn
+    competition_ids: list[int]
+    exclude_errors: bool = True
+    test_season: str | None = None
+    min_bets: int = Field(30, ge=5, le=500)
+
+
+@app.post("/api/strategies/thresholds")
+def strategy_thresholds(body: ThresholdIn, session: Session = Depends(get_session)):
+    """Beste zusätzliche Bedingung je Metrik, gesucht auf den Lern-Saisons, geprüft auf der Prüf-Saison."""
+    from . import data_checks
+    from .metric_docs import metric_docs
+    _check_rules(body.strategy.rules)
+    rows = _selected_rows(session, body.competition_ids)
+    if body.exclude_errors:
+        bad = data_checks.error_game_ids(session)
+        rows = [r for r in rows if r["game"].id not in bad]
+    seasons = sorted({strategies.season_of(r["game"]) for r in rows if r["game"].finished and r["game"].line},
+                     key=strategies.season_order)
+    test_season = body.test_season if body.test_season in seasons else (seasons[-1] if len(seasons) > 1 else None)
+    docs = metric_docs()
+    names = [n for n in dict.fromkeys([*feat.FEATURES, *LEGACY_NAMES, *feat.alt_names()]) if docs.get(n, {}).get("timing")]
+    res = strategies.best_thresholds(Strategy(**body.strategy.model_dump()), rows, names, test_season, body.min_bets)
+    return _round_all({**res, "seasons": seasons}, 4)
+
+
 class BreakdownIn(BaseModel):
     strategy: StrategyIn
     competition_ids: list[int]

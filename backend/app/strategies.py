@@ -464,6 +464,86 @@ def metric_impact(strategy, rows: list[dict], names, market: str | None = None, 
     return {"market": market, "total": summary(bets), "bins": bins, "mode": mode, "metrics": out}
 
 
+
+def _nice(v: float) -> float:
+    """Schwelle zum Eintippen runden: 2 Nachkommastellen, kleine Werte 3."""
+    return round(v, 2) if abs(v) >= 1 else round(v, 3)
+
+
+def best_thresholds(strategy, rows: list[dict], names, test_season: str | None, min_bets: int = MIN_BETS,
+                    max_share: float = 0.95, candidates: int = 40, limit: int = 80) -> dict:
+    """Für jede Metrik die beste zusätzliche Bedingung „Metrik ≥ x“ bzw. „Metrik ≤ x“.
+
+    Gesucht wird nur auf den Lern-Saisons (alles außer `test_season`): die Schwelle mit dem meisten Profit,
+    mindestens `min_bets` Wetten und höchstens `max_share` der bisherigen Wetten (sonst filtert sie nichts).
+    Die Prüf-Saison zeigt danach, ob die Schwelle auf neuen Spielen hält; Ampel wie bei den Strategien."""
+    stake = 1.0
+    bets = []
+    for r in rows:
+        g, f = r["game"], r["features"]
+        if not g.finished or not strategy_matches(strategy, f):
+            continue
+        result, odds = settle(strategy.market, g, f)
+        if result is None:
+            continue
+        profit = (odds - 1) if result == "win" else (0.0 if result == "push" else -1.0)
+        bets.append({"f": f, "result": result, "odds": odds, "profit": profit, "test": season_of(g) == test_season})
+    learn = [b for b in bets if not b["test"]]
+    test = [b for b in bets if b["test"]]
+
+    def short(group):
+        s = summarize(group, stake)
+        return {k: s[k] for k in ("bets", "wins", "hit_rate", "profit", "roi", "roi_low", "roi_high", "avg_odds")}
+
+    base = {"learn": short(learn), "test": short(test) if test_season else None, "total": short(bets)}
+    out = []
+    for name in names:
+        items = [(v, b) for b in learn
+                 if isinstance((v := b["f"].get(name)), (int, float)) and not isinstance(v, bool) and math.isfinite(v)]
+        if len(items) < min_bets:
+            continue
+        items.sort(key=lambda x: x[0])
+        values = [v for v, _ in items]
+        if values[-1] - values[0] < 1e-9:
+            continue
+        n = len(items)
+        cuts = sorted({_nice(values[min(n - 1, int(n * (i + 0.5) / candidates))]) for i in range(candidates)})
+        prefix = [0.0]
+        for _, b in items:
+            prefix.append(prefix[-1] + b["profit"])
+        best = None
+        limit_n = max_share * len(learn)
+        import bisect
+        for c in cuts:
+            lo_idx = bisect.bisect_left(values, c)   # Werte < c
+            hi_idx = bisect.bisect_right(values, c)  # Werte <= c
+            for op, cnt, prof in ((">=", n - lo_idx, prefix[n] - prefix[lo_idx]), ("<=", hi_idx, prefix[hi_idx])):
+                if cnt < min_bets or cnt > limit_n:
+                    continue
+                if best is None or prof > best[2] + 1e-9 or (abs(prof - best[2]) <= 1e-9 and cnt > best[3]):
+                    best = (op, c, prof, cnt)
+        if best is None:
+            continue
+        op, c, _, _ = best
+        check = OPS[op]
+
+        def keep(group):
+            return [b for b in group if isinstance((v := b["f"].get(name)), (int, float)) and not isinstance(v, bool)
+                    and math.isfinite(v) and check(v, c)]
+
+        l_sel, t_sel = keep(learn), keep(test)
+        total, train_s = summarize(l_sel + t_sel, stake), summarize(l_sel, stake)
+        test_s = summarize(t_sel, stake) if test_season else None
+        light, reason = traffic_light(total, train_s if test_season else None, test_s)
+        out.append({
+            "name": name, "op": op, "value": c, "formula": f"{name} {op} {c:g}",
+            "learn": short(l_sel), "test": short(t_sel) if test_season else None, "total": short(l_sel + t_sel),
+            "gain": train_s["profit"] - base["learn"]["profit"], "light": light, "light_reason": reason,
+        })
+    out.sort(key=lambda x: -x["learn"]["profit"])
+    return {"market": strategy.market, "test_season": test_season, "min_bets": min_bets, "base": base,
+            "metrics": out[:limit], "tested": len(out)}
+
 ODDS_FORMULA = {"home": "home", "away": "away", "draw": "Draw"}
 
 
