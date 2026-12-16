@@ -18,9 +18,16 @@ const GENDER: Record<string, string> = { men: "Männer", women: "Frauen" };
 const LIGHT: Record<GridRow["light"], [string, string]> = {
   green: ["●", "var(--good)"], yellow: ["●", "var(--warn)"], red: ["●", "var(--bad)"], grey: ["○", "var(--muted)"],
 };
-// Kernmetriken, die in den Details immer gezeigt werden (Tordifferenz xG, mit Torwart, faire Linie, Tore gegen Linie)
-const FOCUS = ["pred_margin", "pred_margin_gk", "pred_margin_plus_hdp", "fair_margin", "fair_margin_plus_hdp", "ml_margin",
-  "pred_total_minus_line", "pred_total_gk_minus_line"];
+// Standard-Metriken, die in den Details immer vollständig gezeigt werden (ohne Doppelte: pred_margin_gk = difference_expGoals_with_GK_power,
+// pred_margin = difference_expGoal, pred_total_gk_minus_line = differenceSum_expGoals_with_GK_power_to_over usw.)
+const FOCUS_GROUPS: [string, string[]][] = [
+  ["xG-Differenz Heim − Gast", ["pred_margin_gk", "difference_expGoals_with_GK", "pred_margin", "difference_avgXG",
+    "last5_Games_difference_expGoals_with_GK", "last5_Games_difference_XG", "fair_margin", "ml_margin",
+    "pred_margin_plus_hdp", "fair_margin_plus_hdp"]],
+  ["Erwartete Tore gegen Over-Linie", ["pred_total_gk_minus_line", "differenceSum_expGoals_with_GK_to_over", "pred_total_minus_line",
+    "differenceSum_avgXG_to_over", "pred_total_gk_last5_minus_line", "last5_Games_differenceSum_XG_to_over"]],
+];
+const FOCUS = FOCUS_GROUPS.flatMap(([, n]) => n);
 type SortKey = "order" | "bets" | "hit_rate" | "avg_odds" | "profit" | "roi";
 type GroupBy = "odds" | "min_games" | "none";
 
@@ -67,15 +74,14 @@ function MetricInfluence({ strategy, bets, compIds, excludeErrors, names }: {
 }) {
   const navigate = useNavigate();
   const minBets = Math.max(10, Math.min(30, Math.floor(bets / 4)));
-  const d = useLoad(() => api.strategyThresholds(strategy, compIds, excludeErrors, null, minBets, FOCUS), [JSON.stringify(strategy.rules), strategy.min_games, minBets]);
+  const d = useLoad(() => api.strategyThresholds(strategy, compIds, excludeErrors, null, minBets, FOCUS), [JSON.stringify(strategy.rules), strategy.min_games, minBets, compIds.join(",")]);
   if (d.error) return <div className="error">{d.error}</div>;
   if (!d.data) return <div className="muted small">Suche die Metriken mit dem meisten Einfluss …</div>;
   const r = d.data;
   const top = r.metrics.slice(0, 10);
-  const topNames = new Set(top.map((m) => m.name));
-  const focus = (r.focus ?? []).filter((x) => !topNames.has(x.name));
-  const line = (m: GridMetric, rank: number | null) => (
-    <tr key={m.name}>
+  const focusBy = new Map((r.focus ?? []).map((x) => [x.name, x]));
+  const line = (m: GridMetric, rank: number | null, rowKey = m.name) => (
+    <tr key={rowKey}>
       <td className="num muted">{rank ?? "–"}</td>
       <td><b>{nameLabel(m.name, names)}</b> {m.op === ">=" ? "≥" : "≤"} <b>{num(m.value)}</b>
         <div className="tiny muted"><code>{m.formula}</code></div></td>
@@ -100,10 +106,17 @@ function MetricInfluence({ strategy, bets, compIds, excludeErrors, names }: {
           {r.test_season && <th className="num">Prüf-Saison</th>}<th>Ampel</th><th></th></tr></thead>
         <tbody>
           {top.map((m, i) => line(m, i + 1))}
-          {focus.length > 0 && <tr className="grid-group"><td colSpan={7}><b>Tordifferenz und Tore gegen Linie</b> <span className="tiny muted">(immer gezeigt)</span></td></tr>}
-          {focus.map((x) => x.metric ? line(x.metric, x.rank) : (
-            <tr key={x.name}><td className="num muted">–</td><td>{nameLabel(x.name, names)} <div className="tiny muted"><code>{x.name}</code></div></td>
-              <td colSpan={5} className="muted small">zu wenig Wetten mit diesem Wert oder keine Schwelle sortiert Spiele aus</td></tr>
+          {FOCUS_GROUPS.map(([title, list]) => (
+            <Fragment key={title}>
+              <tr className="grid-group"><td colSpan={7}><b>{title}</b> <span className="tiny muted">(Standard-Metriken, immer gezeigt)</span></td></tr>
+              {list.map((n) => {
+                const x = focusBy.get(n);
+                return x?.metric ? line(x.metric, x.rank, `f-${n}`) : (
+                  <tr key={`f-${n}`}><td className="num muted">–</td><td>{nameLabel(n, names)} <div className="tiny muted"><code>{n}</code></div></td>
+                    <td colSpan={5} className="muted small">zu wenig Wetten mit diesem Wert oder keine Schwelle sortiert Spiele aus</td></tr>
+                );
+              })}
+            </Fragment>
           ))}
         </tbody>
       </table>
@@ -115,12 +128,22 @@ function MetricInfluence({ strategy, bets, compIds, excludeErrors, names }: {
 function Detail({ row, market, compIds, excludeErrors, competitions, names, strategy }: {
   row: GridRow; market: string; compIds: number[]; excludeErrors: boolean; competitions: Competition[]; names: Names; strategy: Strategy;
 }) {
+  const [gender, setGender] = useState("all");
+  const genders = useMemo(() => {
+    const set = new Set(compIds);
+    return [...new Set(competitions.filter((c) => set.has(c.id)).map((c) => c.gender))].sort();
+  }, [compIds, competitions]);
+  const ids = useMemo(() => {
+    if (gender === "all") return compIds;
+    const set = new Set(competitions.filter((c) => c.gender === gender).map((c) => c.id));
+    return compIds.filter((id) => set.has(id));
+  }, [gender, compIds, competitions]);
   const d = useLoad<GridDetail>(() => api.strategyGridDetail({
-    competition_ids: compIds, exclude_errors: excludeErrors, market, side: row.side,
+    competition_ids: ids, exclude_errors: excludeErrors, market, side: row.side,
     odds_range: [row.odds_low, row.odds_high],
     line_range: row.line_low === null || row.line_high === null ? null : [row.line_low, row.line_high],
     min_games: row.min_games,
-  }), [key(row)]);
+  }), [key(row), ids.join(",")]);
   const groups = useMemo(() => {
     const comp = new Map(competitions.map((c) => [c.id, c]));
     const gender: Record<string, GridSums> = {};
@@ -139,12 +162,24 @@ function Detail({ row, market, compIds, excludeErrors, competitions, names, stra
     };
   }, [d.data, competitions]);
 
-  const influence = <MetricInfluence strategy={strategy} bets={row.bets} compIds={compIds} excludeErrors={excludeErrors} names={names} />;
-  if (d.error) return <div className="error">{d.error}</div>;
-  if (!d.data) return <div className="muted small">Lade Aufteilung …</div>;
+  const picker = genders.length > 1 && (
+    <div className="row" style={{ alignItems: "center", marginBottom: 8 }}>
+      <span className="small muted">Details für</span>
+      <div className="seg">
+        {["all", ...genders].map((g) => (
+          <button key={g} className={gender === g ? "" : "secondary"} onClick={() => setGender(g)}>{g === "all" ? "Alle" : GENDER[g] ?? g}</button>
+        ))}
+      </div>
+    </div>
+  );
+  if (d.error) return <>{picker}<div className="error">{d.error}</div></>;
+  if (!d.data) return <>{picker}<div className="muted small">Lade Aufteilung …</div></>;
+  if (!d.data.total.bets) return <>{picker}<div className="muted small">Keine Wetten {gender === "all" ? "" : `bei den ${GENDER[gender] ?? gender}`} in dieser Kombination.</div></>;
+  const influence = <MetricInfluence strategy={strategy} bets={d.data.total.bets} compIds={ids} excludeErrors={excludeErrors} names={names} />;
   const head = <><th className="num">Wetten</th><th className="num">Treffer</th><th className="num">Ø Quote</th><th className="num">Profit</th><th className="num">Rendite</th></>;
   return (
     <>
+    {picker}
     <div className="grid-detail">
       <div>
         <h4>Nach Geschlecht</h4>
