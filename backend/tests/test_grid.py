@@ -1,0 +1,28 @@
+from types import SimpleNamespace as NS
+
+from app.strategies import grid
+
+
+def _row(gid, hs, as_, home, away, line, season="25/26"):
+    game = NS(id=gid, finished=True, home_score=hs, away_score=as_, competition=NS(season=season))
+    return {"game": game, "features": {"home_games": 5, "away_games": 5, "odds_home": home, "odds_away": away,
+                                       "over_line": line}}
+
+
+def test_grid_combinations_and_results():
+    rows = [
+        _row(1, 30, 25, 1.25, 4.0, 52.5),   # Heim gewinnt, Quote 1,25, Linie 52,5
+        _row(2, 24, 28, 1.20, 4.5, 53.5),   # Heim verliert
+        _row(3, 31, 20, 1.40, 3.0, 48.5),   # Heim gewinnt, anderer Bereich
+    ]
+    res = grid(rows, "home", ["home", "away"], [(1.1, 1.3), (1.31, 1.5)], [(45.5, 50), (50.5, 54.5)])
+    assert len(res) == 2 * 2 * 3  # Seiten × Quotenbereiche × (2 Linien + ohne Linie)
+    cell = next(r for r in res if r["side"] == "home" and r["odds_low"] == 1.1 and r["line_low"] == 50.5)
+    assert cell["bets"] == 2 and cell["wins"] == 1
+    assert abs(cell["profit"] - (0.25 - 1)) < 1e-9
+    assert cell["rules"] == [{"formula": "home >= 1.1"}, {"formula": "home <= 1.3"},
+                             {"formula": "over >= 50.5"}, {"formula": "over <= 54.5"}]
+    no_line = next(r for r in res if r["side"] == "home" and r["odds_low"] == 1.31 and r["line_low"] is None)
+    assert no_line["bets"] == 1 and no_line["hit_rate"] == 1
+    # Gastquote 3,0 liegt in keinem Bereich – gesetzt wird trotzdem auf Heimsieg
+    assert sum(r["bets"] for r in res if r["side"] == "away") == 0

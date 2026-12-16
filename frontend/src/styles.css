@@ -316,3 +316,12 @@ button.tag-btn:hover { filter: brightness(0.95); text-decoration: underline; }
 .rule-list { margin: 4px 0 0; padding-left: 18px; }
 .rule-list li { margin: 2px 0; }
 .rule-list code { margin-left: 6px; }
+
+/* Auto-Strategien */
+.auto-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px 16px; margin-top: 10px; align-items: start; }
+.auto-form label { display: flex; flex-direction: column; gap: 4px; }
+.auto-form .row label { flex-direction: row; align-items: center; gap: 6px; }
+.auto-form textarea { width: 100%; font: inherit; resize: vertical; }
+.auto-form textarea.invalid { outline: 2px solid var(--bad); }
+.grid-table tr.grid-noline td { background: rgba(127, 127, 127, .06); }
+.small-btn { padding: 3px 8px; font-size: 12px; }

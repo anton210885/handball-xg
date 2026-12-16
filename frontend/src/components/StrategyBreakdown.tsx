@@ -11,8 +11,8 @@ type Range = [number, number];
 type RangeName = "home" | "away" | "over" | "hdp";
 
 /** Bereiche als Text: „35.5-40; 40.5-44.5“ (Komma oder Punkt als Dezimalzeichen). */
-const rangesText = (r: Range[]) => r.map(([a, b]) => `${a} bis ${b}`.replace(/\./g, ",")).join("; ");
-function parseRanges(text: string): Range[] | null {
+export const rangesText = (r: Range[]) => r.map(([a, b]) => `${a} bis ${b}`.replace(/\./g, ",")).join("; ");
+export function parseRanges(text: string): Range[] | null {
   const parts = text.split(/[;\n]+/).map((x) => x.trim()).filter(Boolean);
   const out: Range[] = [];
   for (const p of parts) {

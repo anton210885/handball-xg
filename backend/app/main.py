@@ -709,6 +709,40 @@ def strategy_breakdown(body: BreakdownIn, session: Session = Depends(get_session
     return _round_all(res, 3)
 
 
+class GridIn(BaseModel):
+    competition_ids: list[int]
+    exclude_errors: bool = True
+    market: str = "home"
+    odds_sides: list[str] = Field(default_factory=lambda: ["home", "away"], min_length=1)
+    odds_ranges: list[tuple[float, float]] = Field(min_length=1, max_length=30)
+    line_ranges: list[tuple[float, float]] = Field(default_factory=list, max_length=30)
+    with_no_line: bool = True
+    min_games: int = Field(0, ge=0, le=50)
+    test_season: str | None = None
+
+
+@app.post("/api/strategies/grid")
+def strategies_grid(body: GridIn, session: Session = Depends(get_session)):
+    """Strategien automatisch erzeugen: jede Kombination aus Quotenbereich und Over-Linie für einen Markt."""
+    from . import data_checks
+    if body.market not in strategies.MARKETS:
+        raise HTTPException(422, f"Unbekannter Markt: {body.market}")
+    if any(x not in strategies.ODDS_FORMULA for x in body.odds_sides):
+        raise HTTPException(422, "Quote: home, away oder draw")
+    if not body.line_ranges and not body.with_no_line:
+        raise HTTPException(422, "Mindestens eine Over-Linie oder „ohne Over-Linie“ wählen")
+    rows = _selected_rows(session, body.competition_ids)
+    if body.exclude_errors:
+        bad = data_checks.error_game_ids(session)
+        rows = [r for r in rows if r["game"].id not in bad]
+    seasons = sorted({strategies.season_of(r["game"]) for r in rows if r["game"].finished and r["game"].line},
+                     key=strategies.season_order)
+    test_season = body.test_season if body.test_season in seasons else (seasons[-1] if len(seasons) > 1 else None)
+    res = strategies.grid(rows, body.market, body.odds_sides, body.odds_ranges, body.line_ranges,
+                          body.with_no_line, body.min_games, test_season)
+    return _round_all({"market": body.market, "test_season": test_season, "seasons": seasons, "rows": res}, 4)
+
+
 @app.get("/api/strategies/summary")
 def strategies_summary(competition_ids: str, session: Session = Depends(get_session)):
     """Backtest aller gespeicherten Strategien über mehrere Wettbewerbe (z. B. „6597,7284“)."""
