@@ -471,7 +471,7 @@ def _nice(v: float) -> float:
 
 
 def best_thresholds(strategy, rows: list[dict], names, test_season: str | None, min_bets: int = MIN_BETS,
-                    max_share: float = 0.95, candidates: int = 40, limit: int = 80) -> dict:
+                    max_share: float = 0.95, candidates: int = 40, limit: int = 80, focus=()) -> dict:
     """Für jede Metrik die beste zusätzliche Bedingung „Metrik ≥ x“ bzw. „Metrik ≤ x“.
 
     Gesucht wird nur auf den Lern-Saisons (alles außer `test_season`): die Schwelle mit dem meisten Profit,
@@ -541,8 +541,12 @@ def best_thresholds(strategy, rows: list[dict], names, test_season: str | None, 
             "gain": train_s["profit"] - base["learn"]["profit"], "light": light, "light_reason": reason,
         })
     out.sort(key=lambda x: -x["learn"]["profit"])
+    by_name = {m["name"]: m for m in out}
     return {"market": strategy.market, "test_season": test_season, "min_bets": min_bets, "base": base,
-            "metrics": out[:limit], "tested": len(out)}
+            "metrics": out[:limit], "tested": len(out),
+            # immer gezeigte Kernmetriken (z. B. Tordifferenz xG): Rang in der ganzen Liste, None = zu wenig Wetten
+            "focus": [{"name": n, "rank": next((i + 1 for i, m in enumerate(out) if m["name"] == n), None),
+                       "metric": by_name.get(n)} for n in focus]}
 
 ODDS_FORMULA = {"home": "home", "away": "away", "draw": "Draw"}
 

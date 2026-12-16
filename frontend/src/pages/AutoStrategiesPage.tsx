@@ -1,9 +1,10 @@
 import { Fragment, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, Competition, GridDetail, GridResult, GridRow, GridSums, Strategy } from "../api";
+import { api, Competition, GridDetail, GridResult, GridRow, GridSums, Strategy, ThresholdMetric as GridMetric } from "../api";
 import { useCompetition } from "../App";
 import { leagueName } from "../analysisFilters";
 import { useGameFilter } from "../components/GameFilter";
+import { nameLabel, Names } from "../components/ConditionEditor";
 import { parseRanges, rangesText } from "../components/StrategyBreakdown";
 import { fmt, pct } from "../labels";
 import { useLoad } from "../useLoad";
@@ -17,6 +18,9 @@ const GENDER: Record<string, string> = { men: "Männer", women: "Frauen" };
 const LIGHT: Record<GridRow["light"], [string, string]> = {
   green: ["●", "var(--good)"], yellow: ["●", "var(--warn)"], red: ["●", "var(--bad)"], grey: ["○", "var(--muted)"],
 };
+// Kernmetriken, die in den Details immer gezeigt werden (Tordifferenz xG, mit Torwart, faire Linie, Tore gegen Linie)
+const FOCUS = ["pred_margin", "pred_margin_gk", "pred_margin_plus_hdp", "fair_margin", "fair_margin_plus_hdp", "ml_margin",
+  "pred_total_minus_line", "pred_total_gk_minus_line"];
 type SortKey = "order" | "bets" | "hit_rate" | "avg_odds" | "profit" | "roi";
 type GroupBy = "odds" | "min_games" | "none";
 
@@ -57,9 +61,59 @@ function add(a: GridSums | undefined, b: GridSums): GridSums {
   return { bets: a.bets + b.bets, wins: a.wins + b.wins, pushes: a.pushes + b.pushes, profit: a.profit + b.profit, odds_sum: a.odds_sum + b.odds_sum };
 }
 
+/** Welche Metriken bei dieser Kombination am meisten Profit bringen: beste Schwelle je Metrik (Lern-Saisons), geprüft auf der Prüf-Saison. */
+function MetricInfluence({ strategy, bets, compIds, excludeErrors, names }: {
+  strategy: Strategy; bets: number; compIds: number[]; excludeErrors: boolean; names: Names;
+}) {
+  const navigate = useNavigate();
+  const minBets = Math.max(10, Math.min(30, Math.floor(bets / 4)));
+  const d = useLoad(() => api.strategyThresholds(strategy, compIds, excludeErrors, null, minBets, FOCUS), [JSON.stringify(strategy.rules), strategy.min_games, minBets]);
+  if (d.error) return <div className="error">{d.error}</div>;
+  if (!d.data) return <div className="muted small">Suche die Metriken mit dem meisten Einfluss …</div>;
+  const r = d.data;
+  const top = r.metrics.slice(0, 10);
+  const topNames = new Set(top.map((m) => m.name));
+  const focus = (r.focus ?? []).filter((x) => !topNames.has(x.name));
+  const line = (m: GridMetric, rank: number | null) => (
+    <tr key={m.name}>
+      <td className="num muted">{rank ?? "–"}</td>
+      <td><b>{nameLabel(m.name, names)}</b> {m.op === ">=" ? "≥" : "≤"} <b>{num(m.value)}</b>
+        <div className="tiny muted"><code>{m.formula}</code></div></td>
+      <td className={`num ${tone(m.gain)}`}>{signed(m.gain)}</td>
+      <td className="num"><span className={tone(m.learn.roi)}>{roiText(m.learn.roi)}</span><div className="tiny muted">{m.learn.bets} von {r.base.learn.bets} W.</div></td>
+      {r.test_season && <td className="num">{m.test?.bets ? <span className={tone(m.test.roi)}>{roiText(m.test.roi)}</span> : "–"}<div className="tiny muted">{m.test?.bets ?? 0} W.</div></td>}
+      <td title={m.light_reason}><span style={{ color: LIGHT[m.light][1], fontSize: 16 }}>{LIGHT[m.light][0]}</span></td>
+      <td><button className="secondary small-btn" title="Strategie mit dieser zusätzlichen Bedingung im Baukasten öffnen"
+        onClick={() => navigate("/strategien", { state: { draft: { ...strategy, rules: [...strategy.rules, { formula: m.formula }] } } })}>Baukasten</button></td>
+    </tr>
+  );
+  return (
+    <div style={{ marginTop: 12 }}>
+      <h4>Metriken mit dem meisten Einfluss auf den Profit</h4>
+      <div className="tiny muted" style={{ marginBottom: 4 }}>
+        Je Metrik die beste zusätzliche Bedingung, gesucht auf den Lern-Saisons (mind. {r.min_bets} Wetten)
+        {r.test_season ? `, geprüft auf ${r.test_season}` : ""}. „+ Profit“ = mehr als die Kombination ohne Bedingung
+        ({signed(r.base.learn.profit)} auf {r.base.learn.bets} Wetten). Rang unter {r.tested} Metriken.
+      </div>
+      <table>
+        <thead><tr><th className="num">Rang</th><th>Bedingung</th><th className="num">+ Profit</th><th className="num">Lern-Saisons</th>
+          {r.test_season && <th className="num">Prüf-Saison</th>}<th>Ampel</th><th></th></tr></thead>
+        <tbody>
+          {top.map((m, i) => line(m, i + 1))}
+          {focus.length > 0 && <tr className="grid-group"><td colSpan={7}><b>Tordifferenz und Tore gegen Linie</b> <span className="tiny muted">(immer gezeigt)</span></td></tr>}
+          {focus.map((x) => x.metric ? line(x.metric, x.rank) : (
+            <tr key={x.name}><td className="num muted">–</td><td>{nameLabel(x.name, names)} <div className="tiny muted"><code>{x.name}</code></div></td>
+              <td colSpan={5} className="muted small">zu wenig Wetten mit diesem Wert oder keine Schwelle sortiert Spiele aus</td></tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 /** Eine Kombination aufgeteilt nach Geschlecht, Liga und Saison. */
-function Detail({ row, market, compIds, excludeErrors, competitions }: {
-  row: GridRow; market: string; compIds: number[]; excludeErrors: boolean; competitions: Competition[];
+function Detail({ row, market, compIds, excludeErrors, competitions, names, strategy }: {
+  row: GridRow; market: string; compIds: number[]; excludeErrors: boolean; competitions: Competition[]; names: Names; strategy: Strategy;
 }) {
   const d = useLoad<GridDetail>(() => api.strategyGridDetail({
     competition_ids: compIds, exclude_errors: excludeErrors, market, side: row.side,
@@ -85,10 +139,12 @@ function Detail({ row, market, compIds, excludeErrors, competitions }: {
     };
   }, [d.data, competitions]);
 
+  const influence = <MetricInfluence strategy={strategy} bets={row.bets} compIds={compIds} excludeErrors={excludeErrors} names={names} />;
   if (d.error) return <div className="error">{d.error}</div>;
   if (!d.data) return <div className="muted small">Lade Aufteilung …</div>;
   const head = <><th className="num">Wetten</th><th className="num">Treffer</th><th className="num">Ø Quote</th><th className="num">Profit</th><th className="num">Rendite</th></>;
   return (
+    <>
     <div className="grid-detail">
       <div>
         <h4>Nach Geschlecht</h4>
@@ -121,6 +177,8 @@ function Detail({ row, market, compIds, excludeErrors, competitions }: {
         </table>
       </div>
     </div>
+    {influence}
+    </>
   );
 }
 
@@ -130,6 +188,12 @@ export default function AutoStrategiesPage() {
   const { competitions } = useCompetition();
   const meta = useLoad(() => api.meta(), []);
   const markets = meta.data?.markets ?? {};
+  const names: Names = useMemo(() => {
+    const out: Names = {};
+    for (const [k, d] of Object.entries(meta.data?.feature_details ?? {})) out[k] = { label: d.label, description: d.description };
+    for (const [k, l] of Object.entries(meta.data?.features ?? {})) out[k] ??= { label: l };
+    return out;
+  }, [meta.data]);
   const gameFilter = useGameFilter(competitions, (c) => c.finished > 0);
 
   const [market, setMarket] = useState("home");
@@ -352,7 +416,8 @@ export default function AutoStrategiesPage() {
                         {isOpen && (
                           <tr className="grid-detail-row">
                             <td colSpan={cols}>
-                              <Detail row={r} market={data.market} compIds={query.ids} excludeErrors={query.excludeErrors} competitions={competitions} />
+                              <Detail row={r} market={data.market} compIds={query.ids} excludeErrors={query.excludeErrors} competitions={competitions}
+                                names={names} strategy={strategyOf(r, data.market, markets)} />
                             </td>
                           </tr>
                         )}

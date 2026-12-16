@@ -693,6 +693,7 @@ class ThresholdIn(BaseModel):
     exclude_errors: bool = True
     test_season: str | None = None
     min_bets: int = Field(30, ge=5, le=500)
+    focus: list[str] = Field(default_factory=list, max_length=20)
 
 
 @app.post("/api/strategies/thresholds")
@@ -710,7 +711,8 @@ def strategy_thresholds(body: ThresholdIn, session: Session = Depends(get_sessio
     test_season = body.test_season if body.test_season in seasons else (seasons[-1] if len(seasons) > 1 else None)
     docs = metric_docs()
     names = [n for n in dict.fromkeys([*feat.FEATURES, *LEGACY_NAMES, *feat.alt_names()]) if docs.get(n, {}).get("timing")]
-    res = strategies.best_thresholds(Strategy(**body.strategy.model_dump()), rows, names, test_season, body.min_bets)
+    res = strategies.best_thresholds(Strategy(**body.strategy.model_dump()), rows, names, test_season, body.min_bets,
+                                     focus=[n for n in body.focus if n in names])
     return _round_all({**res, "seasons": seasons}, 4)
 
 

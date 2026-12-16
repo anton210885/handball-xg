@@ -20,3 +20,12 @@ def test_finds_threshold_on_learn_and_checks_test():
     assert best["test"]["bets"] == 30 and best["test"]["roi"] == 1.0
     assert best["formula"] == "x >= 5" and best["light"] == "green"
     assert res["base"]["learn"]["bets"] == 200 and res["base"]["test"]["bets"] == 60
+
+
+def test_focus_metrics_always_returned_with_rank():
+    rows = [_row(i, (i % 10) >= 5, i % 10, "24/25") for i in range(200)]
+    strat = NS(market="home", rules=[], min_games=0, min_odds=None, max_odds=None)
+    res = best_thresholds(strat, rows, ["x", "noise"], None, min_bets=30, limit=1, focus=["noise", "fehlt"])
+    assert [m["name"] for m in res["metrics"]] == ["x"]
+    assert res["focus"][0]["name"] == "noise" and res["focus"][0]["rank"] == 2 and res["focus"][0]["metric"]
+    assert res["focus"][1] == {"name": "fehlt", "rank": None, "metric": None}
