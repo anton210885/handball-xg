@@ -551,12 +551,17 @@ def best_thresholds(strategy, rows: list[dict], names, test_season: str | None, 
 ODDS_FORMULA = {"home": "home", "away": "away", "draw": "Draw"}
 
 
-def _grid_bets(rows: list[dict], market: str) -> list[dict]:
-    """Alle beendeten Spiele, die sich für `market` abrechnen lassen (Einsatz 1)."""
+# Spielart wie im Baukasten: KO-Spiele haben tour = 40 (wie in Access), alle anderen < 40
+STAGE_FORMULA = {"league": "tour < 40", "knockout": "tour == 40"}
+
+
+def _grid_bets(rows: list[dict], market: str, stage: str = "all") -> list[dict]:
+    """Alle beendeten Spiele, die sich für `market` abrechnen lassen (Einsatz 1), auf Wunsch nur eine Spielart."""
     out = []
+    stage_rule = STAGE_FORMULA.get(stage)
     for r in rows:
         g, f = r["game"], r["features"]
-        if not g.finished:
+        if not g.finished or (stage_rule and not eval_formula(stage_rule, f)):
             continue
         result, odds = settle(market, g, f)
         if result is None or not odds or odds <= 1:
@@ -586,7 +591,7 @@ def grid_filter(bets: list[dict], side: str, odds_range, line_range=None, min_ga
 
 
 def grid(rows: list[dict], market: str, odds_sides: list[str], odds_ranges, line_ranges, with_no_line: bool = True,
-         min_games: int | list[int] = 0, test_season: str | None = None) -> list[dict]:
+         min_games: int | list[int] = 0, test_season: str | None = None, stage: str = "all") -> list[dict]:
     """Automatisch erzeugte Strategien: jede Kombination aus Quotenbereich (Heim- oder Gastquote), Over-Linie
     und Mindestzahl Spiele je Team.
 
@@ -597,7 +602,8 @@ def grid(rows: list[dict], market: str, odds_sides: list[str], odds_ranges, line
     line_ranges = [(min(a, b), max(a, b)) for a, b in line_ranges]
     lines: list[tuple[float, float] | None] = [*line_ranges, *([None] if with_no_line else [])]
     min_list = sorted(set(min_games)) if isinstance(min_games, (list, tuple)) else [min_games]
-    played = _grid_bets(rows, market)
+    played = _grid_bets(rows, market, stage)
+    stage_rules = [{"formula": STAGE_FORMULA[stage]}] if stage in STAGE_FORMULA else []
 
     out = []
     for mg in min_list:
@@ -607,7 +613,7 @@ def grid(rows: list[dict], market: str, odds_sides: list[str], odds_ranges, line
                 group = summarize(in_odds, 1.0)
                 for lr in lines:
                     bets = in_odds if lr is None else [b for b in in_odds if _in(b["row"]["features"], "over_line", *lr)]
-                    rules = [{"formula": f"{ODDS_FORMULA[side]} >= {lo:g}"}, {"formula": f"{ODDS_FORMULA[side]} <= {hi:g}"}]
+                    rules = [*stage_rules, {"formula": f"{ODDS_FORMULA[side]} >= {lo:g}"}, {"formula": f"{ODDS_FORMULA[side]} <= {hi:g}"}]
                     if lr is not None:
                         rules += [{"formula": f"over >= {lr[0]:g}"}, {"formula": f"over <= {lr[1]:g}"}]
                     rated = rate(bets, 1.0, test_season)
@@ -624,9 +630,10 @@ def grid(rows: list[dict], market: str, odds_sides: list[str], odds_ranges, line
     return out
 
 
-def grid_detail(rows: list[dict], market: str, side: str, odds_range, line_range=None, min_games: int = 0) -> dict:
+def grid_detail(rows: list[dict], market: str, side: str, odds_range, line_range=None, min_games: int = 0,
+                stage: str = "all") -> dict:
     """Eine Kombination aufgeteilt nach Wettbewerb (für Liga/Geschlecht) und Saison: Rohsummen je Gruppe."""
-    bets = grid_filter(_grid_bets(rows, market), side, odds_range, line_range, min_games)
+    bets = grid_filter(_grid_bets(rows, market, stage), side, odds_range, line_range, min_games)
 
     def sums(group: list[dict]) -> dict:
         return {"bets": len(group), "wins": sum(b["result"] == "win" for b in group),

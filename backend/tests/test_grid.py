@@ -45,3 +45,12 @@ def test_grid_detail_splits_by_competition_and_season():
     assert d["total"]["bets"] == 2 and d["total"]["wins"] == 1
     assert {c["competition_id"]: c["bets"] for c in d["competitions"]} == {7: 1, 8: 1}
     assert [s["season"] for s in d["seasons"]] == ["25/26", "26/27"]
+
+
+def test_grid_stage_filter_and_rule():
+    rows = [_row(1, 30, 25, 1.25, 4.0, 52.5), _row(2, 24, 28, 1.20, 4.5, 53.5)]
+    rows[0]["features"]["tour"], rows[1]["features"]["tour"] = 40, 12  # Spiel 1 KO, Spiel 2 Hauptrunde
+    ko = grid(rows, "home", ["home"], [(1.1, 1.3)], [], True, 0, stage="knockout")[0]
+    assert ko["bets"] == 1 and ko["wins"] == 1 and ko["rules"][0] == {"formula": "tour == 40"}
+    lg = grid(rows, "home", ["home"], [(1.1, 1.3)], [], True, 0, stage="league")[0]
+    assert lg["bets"] == 1 and lg["wins"] == 0 and lg["rules"][0] == {"formula": "tour < 40"}

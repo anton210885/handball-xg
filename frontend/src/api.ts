@@ -179,7 +179,7 @@ export type GridRow = {
 export type GridResult = { market: string; test_season: string | null; seasons: string[]; rows: GridRow[] };
 export type GridIn = {
   competition_ids: number[]; exclude_errors: boolean; market: string; odds_sides: string[];
-  odds_ranges: [number, number][]; line_ranges: [number, number][]; with_no_line: boolean; min_games: number[]; test_season?: string | null;
+  odds_ranges: [number, number][]; line_ranges: [number, number][]; with_no_line: boolean; min_games: number[]; test_season?: string | null; stage?: Stage;
 };
 export type GridSums = { bets: number; wins: number; pushes: number; profit: number; odds_sum: number };
 export type GridDetail = {
@@ -187,8 +187,9 @@ export type GridDetail = {
 };
 export type GridDetailIn = {
   competition_ids: number[]; exclude_errors: boolean; market: string; side: string;
-  odds_range: [number, number]; line_range: [number, number] | null; min_games: number;
+  odds_range: [number, number]; line_range: [number, number] | null; min_games: number; stage?: Stage;
 };
+export type Stage = "all" | "league" | "knockout";
 export type ThresholdPart = {
   bets: number; wins: number; hit_rate: number | null; profit: number; roi: number | null;
   roi_low: number | null; roi_high: number | null; avg_odds: number | null;

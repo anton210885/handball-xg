@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, Competition, GridDetail, GridResult, GridRow, GridSums, Strategy, ThresholdMetric as GridMetric } from "../api";
+import { api, Stage, Competition, GridDetail, GridResult, GridRow, GridSums, Strategy, ThresholdMetric as GridMetric } from "../api";
 import { useCompetition } from "../App";
 import { leagueName } from "../analysisFilters";
 import { useGameFilter } from "../components/GameFilter";
@@ -28,6 +28,7 @@ const FOCUS_GROUPS: [string, string[]][] = [
     "differenceSum_avgXG_to_over", "pred_total_gk_last5_minus_line", "last5_Games_differenceSum_XG_to_over"]],
 ];
 const FOCUS = FOCUS_GROUPS.flatMap(([, n]) => n);
+const STAGE: Record<Stage, string> = { all: "Alle Spiele", league: "Gruppenspiele / Hauptrunde", knockout: "KO-Phase / Playoff" };
 type SortKey = "order" | "bets" | "hit_rate" | "avg_odds" | "profit" | "roi";
 type GroupBy = "odds" | "min_games" | "none";
 
@@ -39,11 +40,11 @@ const tone = (v: number | null | undefined) => (v ? (v > 0 ? "pos" : "neg") : ""
 const gamesText = (n: number) => (n ? `ab ${n} Spielen` : "alle Spiele");
 const key = (r: GridRow) => `${r.min_games}|${r.side}|${r.odds_low}|${r.line_low}`;
 
-function strategyOf(r: GridRow, market: string, markets: Record<string, string>): Strategy {
+function strategyOf(r: GridRow, market: string, markets: Record<string, string>, stage: Stage = "all"): Strategy {
   const m = (markets[market] ?? market).replace(/\s*\(.*\)/, "");
   const line = r.line_low === null ? "ohne Over" : `Over ${rangeText(r.line_low, r.line_high)}`;
   return {
-    name: `${m} · ${SIDE[r.side]} ${num(r.odds_low)}–${num(r.odds_high)} · ${line}${r.min_games ? ` · ab ${r.min_games} Sp.` : ""}`,
+    name: `${m} · ${SIDE[r.side]} ${num(r.odds_low)}–${num(r.odds_high)} · ${line}${r.min_games ? ` · ab ${r.min_games} Sp.` : ""}${stage === "knockout" ? " · KO" : stage === "league" ? " · Hauptrunde" : ""}`,
     market, rules: r.rules, min_games: r.min_games, stake: 1, min_odds: null, max_odds: null,
   };
 }
@@ -125,8 +126,8 @@ function MetricInfluence({ strategy, bets, compIds, excludeErrors, names }: {
 }
 
 /** Eine Kombination aufgeteilt nach Geschlecht, Liga und Saison. */
-function Detail({ row, market, compIds, excludeErrors, competitions, names, strategy }: {
-  row: GridRow; market: string; compIds: number[]; excludeErrors: boolean; competitions: Competition[]; names: Names; strategy: Strategy;
+function Detail({ row, market, compIds, excludeErrors, competitions, names, strategy, stage }: {
+  row: GridRow; market: string; compIds: number[]; excludeErrors: boolean; competitions: Competition[]; names: Names; strategy: Strategy; stage: Stage;
 }) {
   const [gender, setGender] = useState("all");
   const genders = useMemo(() => {
@@ -142,8 +143,8 @@ function Detail({ row, market, compIds, excludeErrors, competitions, names, stra
     competition_ids: ids, exclude_errors: excludeErrors, market, side: row.side,
     odds_range: [row.odds_low, row.odds_high],
     line_range: row.line_low === null || row.line_high === null ? null : [row.line_low, row.line_high],
-    min_games: row.min_games,
-  }), [key(row), ids.join(",")]);
+    min_games: row.min_games, stage,
+  }), [key(row), ids.join(","), stage]);
   const groups = useMemo(() => {
     const comp = new Map(competitions.map((c) => [c.id, c]));
     const gender: Record<string, GridSums> = {};
@@ -232,6 +233,7 @@ export default function AutoStrategiesPage() {
   const gameFilter = useGameFilter(competitions, (c) => c.finished > 0);
 
   const [market, setMarket] = useState("home");
+  const [stage, setStage] = useState<Stage>("all");
   const [sides, setSides] = useState<string[]>(["home", "away"]);
   const [oddsText, setOddsText] = useState(rangesText(DEFAULT_ODDS));
   const [lineText, setLineText] = useState(rangesText(DEFAULT_LINES));
@@ -241,7 +243,7 @@ export default function AutoStrategiesPage() {
   const [sort, setSort] = useState<SortKey>("order");
   const [groupBy, setGroupBy] = useState<GroupBy>("odds");
   const [data, setData] = useState<GridResult | null>(null);
-  const [query, setQuery] = useState<{ ids: number[]; excludeErrors: boolean } | null>(null);
+  const [query, setQuery] = useState<{ ids: number[]; excludeErrors: boolean; stage: Stage } | null>(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<Record<string, number>>({});
@@ -259,10 +261,10 @@ export default function AutoStrategiesPage() {
     try {
       const res = await api.strategyGrid({
         competition_ids: gameFilter.ids, exclude_errors: gameFilter.excludeErrors, market, odds_sides: sides,
-        odds_ranges: odds, line_ranges: lines, with_no_line: noLine, min_games: minGames, test_season: testSeason,
+        odds_ranges: odds, line_ranges: lines, with_no_line: noLine, min_games: minGames, test_season: testSeason, stage,
       });
       setData(res); setSaved({}); setOpen(null);
-      setQuery({ ids: gameFilter.ids, excludeErrors: gameFilter.excludeErrors });
+      setQuery({ ids: gameFilter.ids, excludeErrors: gameFilter.excludeErrors, stage });
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -289,7 +291,7 @@ export default function AutoStrategiesPage() {
 
   const save = async (r: GridRow) => {
     try {
-      const res: any = await api.saveStrategy(strategyOf(r, data!.market, markets));
+      const res: any = await api.saveStrategy(strategyOf(r, data!.market, markets, query!.stage));
       setSaved({ ...saved, [key(r)]: res?.id });
     } catch (e: any) {
       setError(e.message);
@@ -314,6 +316,14 @@ export default function AutoStrategiesPage() {
           zusätzlich <b>ohne Over-Linie</b>. Gesetzt wird immer auf den gewählten Markt.
         </div>
         {gameFilter.ui}
+        <div className="row" style={{ alignItems: "center", marginTop: 8 }}>
+          <b className="small">Spielart</b>
+          <div className="seg">
+            {(Object.keys(STAGE) as Stage[]).map((k) => (
+              <button key={k} className={stage === k ? "" : "secondary"} onClick={() => setStage(k)}>{STAGE[k]}</button>
+            ))}
+          </div>
+        </div>
         <div className="auto-form">
           <label>Markt (worauf gesetzt wird)
             <select value={market} onChange={(e) => setMarket(e.target.value)}>
@@ -360,7 +370,7 @@ export default function AutoStrategiesPage() {
       {data && query && (
         <div className="panel table-wrap">
           <div className="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-            <h2 style={{ margin: 0 }}>{markets[data.market] ?? data.market}: {data.rows.length} Kombinationen</h2>
+            <h2 style={{ margin: 0 }}>{markets[data.market] ?? data.market}{query.stage !== "all" ? ` · ${STAGE[query.stage]}` : ""}: {data.rows.length} Kombinationen</h2>
             <div className="row" style={{ alignItems: "center" }}>
               <label className="small">Gruppieren{" "}
                 <select value={groupBy} onChange={(e) => setGroupBy(e.target.value as GroupBy)}>
@@ -442,7 +452,7 @@ export default function AutoStrategiesPage() {
                             {id ? <span className="tag good">gespeichert #{id}</span> : (
                               <>
                                 <button className="secondary small-btn" disabled={!r.bets} onClick={() => save(r)} title="Als Strategie speichern">Speichern</button>{" "}
-                                <button className="secondary small-btn" onClick={() => navigate("/strategien", { state: { draft: strategyOf(r, data.market, markets) } })}
+                                <button className="secondary small-btn" onClick={() => navigate("/strategien", { state: { draft: strategyOf(r, data.market, markets, query.stage) } })}
                                   title="Im Baukasten öffnen und dort weiter verfeinern">Baukasten</button>
                               </>
                             )}
@@ -452,7 +462,7 @@ export default function AutoStrategiesPage() {
                           <tr className="grid-detail-row">
                             <td colSpan={cols}>
                               <Detail row={r} market={data.market} compIds={query.ids} excludeErrors={query.excludeErrors} competitions={competitions}
-                                names={names} strategy={strategyOf(r, data.market, markets)} />
+                                names={names} strategy={strategyOf(r, data.market, markets, query.stage)} stage={query.stage} />
                             </td>
                           </tr>
                         )}
