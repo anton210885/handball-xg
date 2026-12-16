@@ -28,5 +28,11 @@ export function useGameFilter(competitions: Competition[], usable: (c: Competiti
     <label className="small"><input type="checkbox" checked={excludeErrors} onChange={e => setExcludeErrors(e.target.checked)} /> Spiele mit Datenfehlern weglassen</label>
   </div>;
 
-  return { ids, included, excludeErrors, gender, league, seasons, ui };
+  /** Auswahl von einer anderen Seite übernehmen (z. B. Auto-Strategien → Baukasten). */
+  const restore = (f: { gender?: string; league?: string; seasons?: string[]; excludeErrors?: boolean }) => {
+    setGender(f.gender ?? "all"); setLeague(f.league ?? "all"); setSeasons(f.seasons ?? []);
+    if (f.excludeErrors !== undefined) setExcludeErrors(f.excludeErrors);
+  };
+
+  return { ids, included, excludeErrors, gender, league, seasons, ui, restore };
 }

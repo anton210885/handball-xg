@@ -40,14 +40,30 @@ const tone = (v: number | null | undefined) => (v ? (v > 0 ? "pos" : "neg") : ""
 const gamesText = (n: number) => (n ? `ab ${n} Spielen` : "alle Spiele");
 const key = (r: GridRow) => `${r.min_games}|${r.side}|${r.odds_low}|${r.line_low}`;
 
-function strategyOf(r: GridRow, market: string, markets: Record<string, string>, stage: Stage = "all"): Strategy {
+/** Auswahl, mit der die Kombinationen erzeugt wurden – geht mit in den Baukasten. */
+export type Origin = { stage: Stage; gender: string; league: string; seasons: string[]; excludeErrors: boolean };
+
+function strategyOf(r: GridRow, market: string, markets: Record<string, string>, o: Origin): Strategy {
   const m = (markets[market] ?? market).replace(/\s*\(.*\)/, "");
   const line = r.line_low === null ? "ohne Over" : `Over ${rangeText(r.line_low, r.line_high)}`;
+  const rules = [...r.rules];
+  // Geschlecht und Liga als Bedingungen, damit Speichern und Baukasten dieselben Spiele nehmen
+  if (o.gender !== "all") rules.push({ formula: `sex == '${o.gender}'` });
+  if (o.league !== "all") rules.push({ formula: `league == '${o.league.replace(/'/g, "")}'` });
+  const extra = [
+    o.gender !== "all" ? GENDER[o.gender] ?? o.gender : "",
+    o.league !== "all" ? o.league : "",
+    o.stage === "knockout" ? "KO" : o.stage === "league" ? "Hauptrunde" : "",
+  ].filter(Boolean).map((x) => ` · ${x}`).join("");
   return {
-    name: `${m} · ${SIDE[r.side]} ${num(r.odds_low)}–${num(r.odds_high)} · ${line}${r.min_games ? ` · ab ${r.min_games} Sp.` : ""}${stage === "knockout" ? " · KO" : stage === "league" ? " · Hauptrunde" : ""}`,
-    market, rules: r.rules, min_games: r.min_games, stake: 1, min_odds: null, max_odds: null,
+    name: `${m} · ${SIDE[r.side]} ${num(r.odds_low)}–${num(r.odds_high)} · ${line}${r.min_games ? ` · ab ${r.min_games} Sp.` : ""}${extra}`,
+    market, rules, min_games: r.min_games, stake: 1, min_odds: null, max_odds: null,
   };
 }
+
+/** Status für die Navigation in den Baukasten: Entwurf plus Spielauswahl (Gruppe, Liga, Saisons). */
+const builderState = (draft: Strategy, o: Origin) =>
+  ({ draft, filter: { gender: o.gender, league: o.league, seasons: o.seasons, excludeErrors: o.excludeErrors } });
 
 /** Zeile mit Wetten, Treffer, Ø Quote, Profit, Rendite aus Rohsummen. */
 function SumCells({ s }: { s: GridSums }) {
@@ -70,8 +86,8 @@ function add(a: GridSums | undefined, b: GridSums): GridSums {
 }
 
 /** Welche Metriken bei dieser Kombination am meisten Profit bringen: beste Schwelle je Metrik (Lern-Saisons), geprüft auf der Prüf-Saison. */
-function MetricInfluence({ strategy, bets, compIds, excludeErrors, names }: {
-  strategy: Strategy; bets: number; compIds: number[]; excludeErrors: boolean; names: Names;
+function MetricInfluence({ strategy, bets, compIds, excludeErrors, names, origin }: {
+  strategy: Strategy; bets: number; compIds: number[]; excludeErrors: boolean; names: Names; origin: Origin;
 }) {
   const navigate = useNavigate();
   const minBets = Math.max(10, Math.min(30, Math.floor(bets / 4)));
@@ -91,7 +107,7 @@ function MetricInfluence({ strategy, bets, compIds, excludeErrors, names }: {
       {r.test_season && <td className="num">{m.test?.bets ? <span className={tone(m.test.roi)}>{roiText(m.test.roi)}</span> : "–"}<div className="tiny muted">{m.test?.bets ?? 0} W.</div></td>}
       <td title={m.light_reason}><span style={{ color: LIGHT[m.light][1], fontSize: 16 }}>{LIGHT[m.light][0]}</span></td>
       <td><button className="secondary small-btn" title="Strategie mit dieser zusätzlichen Bedingung im Baukasten öffnen"
-        onClick={() => navigate("/strategien", { state: { draft: { ...strategy, rules: [...strategy.rules, { formula: m.formula }] } } })}>Baukasten</button></td>
+        onClick={() => navigate("/strategien", { state: builderState({ ...strategy, rules: [...strategy.rules, { formula: m.formula }] }, origin) })}>Baukasten</button></td>
     </tr>
   );
   return (
@@ -126,8 +142,8 @@ function MetricInfluence({ strategy, bets, compIds, excludeErrors, names }: {
 }
 
 /** Eine Kombination aufgeteilt nach Geschlecht, Liga und Saison. */
-function Detail({ row, market, compIds, excludeErrors, competitions, names, strategy, stage }: {
-  row: GridRow; market: string; compIds: number[]; excludeErrors: boolean; competitions: Competition[]; names: Names; strategy: Strategy; stage: Stage;
+function Detail({ row, market, markets, compIds, excludeErrors, competitions, names, origin }: {
+  row: GridRow; market: string; markets: Record<string, string>; compIds: number[]; excludeErrors: boolean; competitions: Competition[]; names: Names; origin: Origin;
 }) {
   const [gender, setGender] = useState("all");
   const genders = useMemo(() => {
@@ -139,6 +155,10 @@ function Detail({ row, market, compIds, excludeErrors, competitions, names, stra
     const set = new Set(competitions.filter((c) => c.gender === gender).map((c) => c.id));
     return compIds.filter((id) => set.has(id));
   }, [gender, compIds, competitions]);
+  const stage = origin.stage;
+  // Im Detail gewähltes Geschlecht gilt auch für den Baukasten
+  const detailOrigin = useMemo(() => (gender === "all" ? origin : { ...origin, gender }), [origin, gender]);
+  const strategy = useMemo(() => strategyOf(row, market, markets, detailOrigin), [row, market, markets, detailOrigin]);
   const d = useLoad<GridDetail>(() => api.strategyGridDetail({
     competition_ids: ids, exclude_errors: excludeErrors, market, side: row.side,
     odds_range: [row.odds_low, row.odds_high],
@@ -176,7 +196,7 @@ function Detail({ row, market, compIds, excludeErrors, competitions, names, stra
   if (d.error) return <>{picker}<div className="error">{d.error}</div></>;
   if (!d.data) return <>{picker}<div className="muted small">Lade Aufteilung …</div></>;
   if (!d.data.total.bets) return <>{picker}<div className="muted small">Keine Wetten {gender === "all" ? "" : `bei den ${GENDER[gender] ?? gender}`} in dieser Kombination.</div></>;
-  const influence = <MetricInfluence strategy={strategy} bets={d.data.total.bets} compIds={ids} excludeErrors={excludeErrors} names={names} />;
+  const influence = <MetricInfluence strategy={strategy} bets={d.data.total.bets} compIds={ids} excludeErrors={excludeErrors} names={names} origin={detailOrigin} />;
   const head = <><th className="num">Wetten</th><th className="num">Treffer</th><th className="num">Ø Quote</th><th className="num">Profit</th><th className="num">Rendite</th></>;
   const funnel = d.data.funnel ?? [];
   const normal = funnel.find((s) => s.key === "market");
@@ -270,7 +290,7 @@ export default function AutoStrategiesPage() {
   const [sort, setSort] = useState<SortKey>("order");
   const [groupBy, setGroupBy] = useState<GroupBy>("odds");
   const [data, setData] = useState<GridResult | null>(null);
-  const [query, setQuery] = useState<{ ids: number[]; excludeErrors: boolean; stage: Stage } | null>(null);
+  const [query, setQuery] = useState<{ ids: number[]; origin: Origin } | null>(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<Record<string, number>>({});
@@ -291,7 +311,7 @@ export default function AutoStrategiesPage() {
         odds_ranges: odds, line_ranges: lines, with_no_line: noLine, min_games: minGames, test_season: testSeason, stage,
       });
       setData(res); setSaved({}); setOpen(null);
-      setQuery({ ids: gameFilter.ids, excludeErrors: gameFilter.excludeErrors, stage });
+      setQuery({ ids: gameFilter.ids, origin: { stage, gender: gameFilter.gender, league: gameFilter.league, seasons: gameFilter.seasons, excludeErrors: gameFilter.excludeErrors } });
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -318,7 +338,7 @@ export default function AutoStrategiesPage() {
 
   const save = async (r: GridRow) => {
     try {
-      const res: any = await api.saveStrategy(strategyOf(r, data!.market, markets, query!.stage));
+      const res: any = await api.saveStrategy(strategyOf(r, data!.market, markets, query!.origin));
       setSaved({ ...saved, [key(r)]: res?.id });
     } catch (e: any) {
       setError(e.message);
@@ -397,7 +417,7 @@ export default function AutoStrategiesPage() {
       {data && query && (
         <div className="panel table-wrap">
           <div className="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-            <h2 style={{ margin: 0 }}>{markets[data.market] ?? data.market}{query.stage !== "all" ? ` · ${STAGE[query.stage]}` : ""}: {data.rows.length} Kombinationen</h2>
+            <h2 style={{ margin: 0 }}>{markets[data.market] ?? data.market}{query.origin.stage !== "all" ? ` · ${STAGE[query.origin.stage]}` : ""}: {data.rows.length} Kombinationen</h2>
             <div className="row" style={{ alignItems: "center" }}>
               <label className="small">Gruppieren{" "}
                 <select value={groupBy} onChange={(e) => setGroupBy(e.target.value as GroupBy)}>
@@ -479,7 +499,7 @@ export default function AutoStrategiesPage() {
                             {id ? <span className="tag good">gespeichert #{id}</span> : (
                               <>
                                 <button className="secondary small-btn" disabled={!r.bets} onClick={() => save(r)} title="Als Strategie speichern">Speichern</button>{" "}
-                                <button className="secondary small-btn" onClick={() => navigate("/strategien", { state: { draft: strategyOf(r, data.market, markets, query.stage) } })}
+                                <button className="secondary small-btn" onClick={() => navigate("/strategien", { state: builderState(strategyOf(r, data.market, markets, query.origin), query.origin) })}
                                   title="Im Baukasten öffnen und dort weiter verfeinern">Baukasten</button>
                               </>
                             )}
@@ -488,8 +508,8 @@ export default function AutoStrategiesPage() {
                         {isOpen && (
                           <tr className="grid-detail-row">
                             <td colSpan={cols}>
-                              <Detail row={r} market={data.market} compIds={query.ids} excludeErrors={query.excludeErrors} competitions={competitions}
-                                names={names} strategy={strategyOf(r, data.market, markets, query.stage)} stage={query.stage} />
+                              <Detail row={r} market={data.market} markets={markets} compIds={query.ids} excludeErrors={query.origin.excludeErrors} competitions={competitions}
+                                names={names} origin={query.origin} />
                             </td>
                           </tr>
                         )}

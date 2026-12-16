@@ -83,9 +83,6 @@ export default function StrategiesPage() {
   const saved = useLoad(() => api.strategies(), []);
   const stats = useLoad(() => (saved.data ? api.strategyStats() : Promise.resolve(null)), [saved.data]);
   const [s, setS] = useState<Strategy>(EMPTY);
-  useEffect(() => {
-    if (location.state?.draft) setS(location.state.draft as Strategy);
-  }, [location.state]);
   const [result, setResult] = useState<Backtest | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
@@ -98,6 +95,11 @@ export default function StrategiesPage() {
   const compIds = gameFilter.ids;
   const excludeErrors = gameFilter.excludeErrors;
   const selectionKey = `${compIds.join(",")}|${excludeErrors}`;
+  // Entwurf aus Auto-Strategien/Analysen: Strategie und Spielauswahl (Gruppe, Liga, Saisons) übernehmen
+  useEffect(() => {
+    if (location.state?.draft) setS(location.state.draft as Strategy);
+    if (location.state?.filter) gameFilter.restore(location.state.filter);
+  }, [location.state]);
   useEffect(() => { setSummary(null); setResult(null); }, [selectionKey]);
 
   useEffect(() => { setResult(null); }, [s]);
@@ -239,10 +241,26 @@ export default function StrategiesPage() {
     }
   };
 
-  const save = async () => {
+  // Gespeicherte Fassung der geöffneten Strategie: Überschreiben nur bewusst und mit Rückfrage
+  const original = s.id ? (saved.data ?? []).find((x) => x.id === s.id) : undefined;
+  const core = (x: Strategy) => JSON.stringify([x.name, x.market, x.rules, x.min_games, x.min_odds ?? null, x.max_odds ?? null, x.stake ?? 1]);
+  const changed = !!original && core(original) !== core(s);
+  const save = async (asNew = false) => {
     setError(null);
+    let toSave = s;
+    if (asNew) {
+      const name = original && s.name === original.name ? (suggested && suggested !== original.name ? suggested : `${s.name} (Kopie)`) : s.name;
+      toSave = { ...s, id: undefined, archived: false, name };
+    } else if (original) {
+      const lines = [`Strategie #${original.id} wirklich überschreiben?`, "", `Bisher: ${original.name}`];
+      if (s.name !== original.name) lines.push(`Neu:    ${s.name}`);
+      if (s.market !== original.market) lines.push("", `Achtung: Markt ändert sich (${original.market} → ${s.market}).`);
+      lines.push("", "Die alte Fassung ist danach weg. Für eine Variante besser „Als neue Strategie speichern“.");
+      if (!window.confirm(lines.join("\n"))) return;
+    }
     try {
-      const r: any = await api.saveStrategy(s);
+      const r: any = await api.saveStrategy(toSave);
+      if (asNew && r?.id) { setS({ ...toSave, id: r.id }); saved.reload(); setSummary(null); return; }
       if (r?.id) setS({ ...s, id: r.id });
       saved.reload();
       setSummary(null);
@@ -448,8 +466,15 @@ export default function StrategiesPage() {
             <button className="secondary" onClick={() => run("best")} disabled={running || !compIds.length}
               title="Backtest rechnen und für jede Metrik die beste zusätzliche Schwelle suchen">Bester Schwellenwert</button>
             <button onClick={() => run()} disabled={running || !compIds.length}>{running ? "Rechne …" : "Backtest"}</button>
-            <button className="secondary" onClick={save}>Speichern</button>
-            {s.id && <button className="secondary" onClick={() => { setS({ ...s, id: undefined, name: `${s.name} (Kopie)` }); setResult(null); }}>Als neue Strategie kopieren</button>}
+            {s.id ? (
+              <>
+                <button className="secondary" onClick={() => save(true)} title="Geänderte Fassung als eigene, neue Strategie speichern – die gespeicherte bleibt unverändert">
+                  Als neue Strategie speichern</button>
+                <button className="secondary" onClick={() => save(false)} disabled={!changed}
+                  title={changed ? `Gespeicherte Strategie #${s.id} mit diesen Änderungen ersetzen (mit Rückfrage)` : "Nichts geändert"}>
+                  #{s.id} überschreiben</button>
+              </>
+            ) : <button className="secondary" onClick={() => save()}>Speichern</button>}
           </div>
         </div>
       </div>
