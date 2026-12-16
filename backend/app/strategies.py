@@ -635,6 +635,30 @@ def grid_detail(rows: list[dict], market: str, side: str, odds_range, line_range
     """Eine Kombination aufgeteilt nach Wettbewerb (für Liga/Geschlecht) und Saison: Rohsummen je Gruppe."""
     bets = grid_filter(_grid_bets(rows, market, stage), side, odds_range, line_range, min_games)
 
+    # Trichter: wie viele Spiele es gibt, wie viele bei normaler Wette (alle mit Quote) und wie viele mit dieser Quote übrig bleiben
+    def step(key, label, group):
+        s = summarize(group, 1.0)
+        return {"key": key, "label": label, "games": len(group), "wins": s["wins"], "profit": s["profit"],
+                "roi": s["roi"], "hit_rate": s["hit_rate"], "avg_odds": s["avg_odds"]}
+
+    finished = sum(1 for r in rows if r["game"].finished)
+    all_bets = _grid_bets(rows, market)
+    funnel = [{"key": "finished", "label": "Beendete Spiele in der Auswahl", "games": finished},
+              step("market", "davon mit Quote für den Markt (normal: jede Wette)", all_bets)]
+    cur = all_bets
+    if stage in STAGE_FORMULA:
+        cur = [b for b in cur if eval_formula(STAGE_FORMULA[stage], b["row"]["features"])]
+        funnel.append(step("stage", "davon KO-Phase" if stage == "knockout" else "davon Hauptrunde / Gruppenspiele", cur))
+    if min_games:
+        cur = [b for b in cur if b["row"]["features"].get("home_games", 0) >= min_games and b["row"]["features"].get("away_games", 0) >= min_games]
+        funnel.append(step("min_games", f"davon beide Teams ab {min_games} Spielen", cur))
+    cur = [b for b in cur if _in(b["row"]["features"], f"odds_{side}", *odds_range)]
+    name = {"home": "Heimquote", "away": "Gastquote", "draw": "Quote X"}[side]
+    funnel.append(step("odds", f"davon {name} {odds_range[0]:g} – {odds_range[1]:g}".replace(".", ","), cur))
+    if line_range is not None:
+        cur = [b for b in cur if _in(b["row"]["features"], "over_line", *line_range)]
+        funnel.append(step("line", f"davon Over-Linie {line_range[0]:g} – {line_range[1]:g}".replace(".", ","), cur))
+
     def sums(group: list[dict]) -> dict:
         return {"bets": len(group), "wins": sum(b["result"] == "win" for b in group),
                 "pushes": sum(b["result"] == "push" for b in group),
@@ -646,7 +670,7 @@ def grid_detail(rows: list[dict], market: str, side: str, odds_range, line_range
         by_comp[g.competition_id].append(b)
         by_season[season_of(g)].append(b)
     return {
-        "total": sums(bets),
+        "total": sums(bets), "funnel": funnel,
         "competitions": [{"competition_id": k, **sums(v)} for k, v in by_comp.items()],
         "seasons": [{"season": k, **sums(v)} for k, v in sorted(by_season.items(), key=lambda x: season_order(x[0]))],
     }

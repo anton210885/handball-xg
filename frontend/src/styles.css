@@ -331,3 +331,6 @@ button.tag-btn:hover { filter: brightness(0.95); text-decoration: underline; }
 .grid-detail h4 { margin: 6px 0 4px; }
 .grid-detail table { width: 100%; }
 @media (max-width: 760px) { .grid-detail { grid-template-columns: 1fr; } }
+.funnel-table { margin-bottom: 2px; }
+.funnel-table tr.funnel-normal td { background: rgba(127, 127, 127, .08); }
+.funnel-table tr.funnel-last td { background: var(--accent-soft, rgba(80, 120, 255, .1)); font-weight: 600; }

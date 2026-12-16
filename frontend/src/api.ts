@@ -182,8 +182,11 @@ export type GridIn = {
   odds_ranges: [number, number][]; line_ranges: [number, number][]; with_no_line: boolean; min_games: number[]; test_season?: string | null; stage?: Stage;
 };
 export type GridSums = { bets: number; wins: number; pushes: number; profit: number; odds_sum: number };
+export type FunnelStep = {
+  key: string; label: string; games: number; wins?: number; profit?: number; roi?: number | null; hit_rate?: number | null; avg_odds?: number | null;
+};
 export type GridDetail = {
-  total: GridSums; competitions: (GridSums & { competition_id: number })[]; seasons: (GridSums & { season: string })[];
+  total: GridSums; funnel: FunnelStep[]; competitions: (GridSums & { competition_id: number })[]; seasons: (GridSums & { season: string })[];
 };
 export type GridDetailIn = {
   competition_ids: number[]; exclude_errors: boolean; market: string; side: string;

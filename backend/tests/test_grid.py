@@ -54,3 +54,15 @@ def test_grid_stage_filter_and_rule():
     assert ko["bets"] == 1 and ko["wins"] == 1 and ko["rules"][0] == {"formula": "tour == 40"}
     lg = grid(rows, "home", ["home"], [(1.1, 1.3)], [], True, 0, stage="league")[0]
     assert lg["bets"] == 1 and lg["wins"] == 0 and lg["rules"][0] == {"formula": "tour < 40"}
+
+
+def test_grid_detail_funnel():
+    from app.strategies import grid_detail
+    rows = [_row(1, 30, 25, 1.25, 4.0, 52.5), _row(2, 24, 28, 1.20, 4.5, 40.5), _row(3, 31, 20, 2.10, 1.8, 52.5)]
+    rows[2]["features"]["home_games"] = 1
+    for i, r in enumerate(rows):
+        r["game"].competition_id = 1
+    d = grid_detail(rows, "home", "home", (1.1, 1.3), (50.5, 54.5), min_games=3)
+    f = {s["key"]: s["games"] for s in d["funnel"]}
+    assert f == {"finished": 3, "market": 3, "min_games": 2, "odds": 2, "line": 1}
+    assert d["funnel"][1]["wins"] == 2 and d["funnel"][-1]["games"] == d["total"]["bets"]

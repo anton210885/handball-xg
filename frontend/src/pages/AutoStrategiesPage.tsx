@@ -178,9 +178,36 @@ function Detail({ row, market, compIds, excludeErrors, competitions, names, stra
   if (!d.data.total.bets) return <>{picker}<div className="muted small">Keine Wetten {gender === "all" ? "" : `bei den ${GENDER[gender] ?? gender}`} in dieser Kombination.</div></>;
   const influence = <MetricInfluence strategy={strategy} bets={d.data.total.bets} compIds={ids} excludeErrors={excludeErrors} names={names} />;
   const head = <><th className="num">Wetten</th><th className="num">Treffer</th><th className="num">Ø Quote</th><th className="num">Profit</th><th className="num">Rendite</th></>;
+  const funnel = d.data.funnel ?? [];
+  const normal = funnel.find((s) => s.key === "market");
   return (
     <>
     {picker}
+    <h4>Wie viele Spiele bleiben übrig?</h4>
+    <table className="funnel-table">
+      <thead><tr><th>Schritt</th><th className="num">Spiele</th><th className="num" title="Anteil an allen Spielen mit Quote (normal)">Anteil</th>
+        <th className="num">Treffer</th><th className="num">Ø Quote</th><th className="num">Profit</th><th className="num">Rendite</th></tr></thead>
+      <tbody>
+        {funnel.map((s, i) => {
+          const last = i === funnel.length - 1;
+          return (
+            <tr key={s.key} className={last ? "funnel-last" : s.key === "market" ? "funnel-normal" : ""}>
+              <td style={{ paddingLeft: 6 + i * 12 }}>{i > 0 ? "↳ " : ""}{s.label}</td>
+              <td className="num"><b>{s.games.toLocaleString("de-CH")}</b></td>
+              <td className="num muted">{normal && normal.games && s.key !== "finished" ? `${fmt((s.games / normal.games) * 100, 1)} %` : ""}</td>
+              <td className="num">{s.hit_rate !== undefined ? pct(s.hit_rate) : ""}</td>
+              <td className="num">{s.avg_odds !== undefined ? fmt(s.avg_odds, 2) : ""}</td>
+              <td className={`num ${tone(s.profit)}`}>{s.profit !== undefined && s.games ? signed(s.profit) : ""}</td>
+              <td className={`num ${tone(s.roi)}`}>{s.roi !== undefined ? roiText(s.roi) : ""}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+    <div className="tiny muted" style={{ margin: "4px 0 10px" }}>
+      „Normal“ = auf jedes Spiel mit Quote setzen (Einsatz 1). Jede Zeile darunter zeigt, was nach dem nächsten Filter übrig bleibt
+      und ob es besser ist als normal.
+    </div>
     <div className="grid-detail">
       <div>
         <h4>Nach Geschlecht</h4>
