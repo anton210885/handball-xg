@@ -717,7 +717,7 @@ class GridIn(BaseModel):
     odds_ranges: list[tuple[float, float]] = Field(min_length=1, max_length=30)
     line_ranges: list[tuple[float, float]] = Field(default_factory=list, max_length=30)
     with_no_line: bool = True
-    min_games: int = Field(0, ge=0, le=50)
+    min_games: list[int] = Field(default_factory=lambda: [0], min_length=1, max_length=10)
     test_season: str | None = None
 
 
@@ -741,6 +741,30 @@ def strategies_grid(body: GridIn, session: Session = Depends(get_session)):
     res = strategies.grid(rows, body.market, body.odds_sides, body.odds_ranges, body.line_ranges,
                           body.with_no_line, body.min_games, test_season)
     return _round_all({"market": body.market, "test_season": test_season, "seasons": seasons, "rows": res}, 4)
+
+
+class GridDetailIn(BaseModel):
+    competition_ids: list[int]
+    exclude_errors: bool = True
+    market: str = "home"
+    side: str = "home"
+    odds_range: tuple[float, float]
+    line_range: tuple[float, float] | None = None
+    min_games: int = Field(0, ge=0, le=50)
+
+
+@app.post("/api/strategies/grid/detail")
+def strategies_grid_detail(body: GridDetailIn, session: Session = Depends(get_session)):
+    """Eine Auto-Strategie nach Wettbewerb und Saison aufgeteilt (Liga und Geschlecht ergeben sich aus dem Wettbewerb)."""
+    from . import data_checks
+    if body.market not in strategies.MARKETS or body.side not in strategies.ODDS_FORMULA:
+        raise HTTPException(422, "Unbekannter Markt oder Quote")
+    rows = _selected_rows(session, body.competition_ids)
+    if body.exclude_errors:
+        bad = data_checks.error_game_ids(session)
+        rows = [r for r in rows if r["game"].id not in bad]
+    res = strategies.grid_detail(rows, body.market, body.side, body.odds_range, body.line_range, body.min_games)
+    return _round_all(res, 4)
 
 
 @app.get("/api/strategies/summary")

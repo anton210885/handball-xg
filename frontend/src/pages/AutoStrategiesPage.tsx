@@ -1,7 +1,8 @@
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, GridResult, GridRow, Strategy } from "../api";
+import { api, Competition, GridDetail, GridResult, GridRow, GridSums, Strategy } from "../api";
 import { useCompetition } from "../App";
+import { leagueName } from "../analysisFilters";
 import { useGameFilter } from "../components/GameFilter";
 import { parseRanges, rangesText } from "../components/StrategyBreakdown";
 import { fmt, pct } from "../labels";
@@ -10,28 +11,120 @@ import { useLoad } from "../useLoad";
 type Range = [number, number];
 const DEFAULT_ODDS: Range[] = [[1.1, 1.3], [1.31, 1.5], [1.51, 1.7], [1.71, 1.9]];
 const DEFAULT_LINES: Range[] = [[35.5, 40], [40.5, 44.5], [45.5, 50], [50.5, 54.5], [55, 59.5], [60.5, 63], [63.5, 99]];
+const MIN_GAMES = [0, 2, 3, 5, 10, 15, 20];
 const SIDE: Record<string, string> = { home: "Heimquote", away: "Gastquote", draw: "Quote X" };
+const GENDER: Record<string, string> = { men: "Männer", women: "Frauen" };
 const LIGHT: Record<GridRow["light"], [string, string]> = {
   green: ["●", "var(--good)"], yellow: ["●", "var(--warn)"], red: ["●", "var(--bad)"], grey: ["○", "var(--muted)"],
 };
 type SortKey = "order" | "bets" | "hit_rate" | "avg_odds" | "profit" | "roi";
+type GroupBy = "odds" | "min_games" | "none";
 
 const num = (x: number) => String(x).replace(".", ",");
 const rangeText = (lo: number | null, hi: number | null) => (lo === null || hi === null ? "ohne Over-Linie" : `${num(lo)} – ${num(hi)}`);
 const signed = (v: number | null | undefined, d = 2) => (v === null || v === undefined ? "–" : `${v > 0 ? "+" : ""}${fmt(v, d)}`);
+const roiText = (v: number | null | undefined) => (v === null || v === undefined ? "–" : `${v > 0 ? "+" : ""}${fmt(v * 100, 1)} %`);
 const tone = (v: number | null | undefined) => (v ? (v > 0 ? "pos" : "neg") : "");
-const key = (r: GridRow) => `${r.side}|${r.odds_low}|${r.line_low}`;
+const gamesText = (n: number) => (n ? `ab ${n} Spielen` : "alle Spiele");
+const key = (r: GridRow) => `${r.min_games}|${r.side}|${r.odds_low}|${r.line_low}`;
 
-function strategyOf(r: GridRow, market: string, markets: Record<string, string>, minGames: number): Strategy {
+function strategyOf(r: GridRow, market: string, markets: Record<string, string>): Strategy {
   const m = (markets[market] ?? market).replace(/\s*\(.*\)/, "");
   const line = r.line_low === null ? "ohne Over" : `Over ${rangeText(r.line_low, r.line_high)}`;
   return {
-    name: `${m} · ${SIDE[r.side]} ${num(r.odds_low)}–${num(r.odds_high)} · ${line}`,
-    market, rules: r.rules, min_games: minGames, stake: 1, min_odds: null, max_odds: null,
+    name: `${m} · ${SIDE[r.side]} ${num(r.odds_low)}–${num(r.odds_high)} · ${line}${r.min_games ? ` · ab ${r.min_games} Sp.` : ""}`,
+    market, rules: r.rules, min_games: r.min_games, stake: 1, min_odds: null, max_odds: null,
   };
 }
 
-/** Strategien automatisch erzeugen: alle Kombinationen aus Quotenbereich und Over-Linie für einen Markt. */
+/** Zeile mit Wetten, Treffer, Ø Quote, Profit, Rendite aus Rohsummen. */
+function SumCells({ s }: { s: GridSums }) {
+  const decided = s.bets - s.pushes;
+  const roi = s.bets ? s.profit / s.bets : null;
+  return (
+    <>
+      <td className="num">{s.bets}</td>
+      <td className="num">{decided ? pct(s.wins / decided) : "–"}<div className="tiny muted">{s.wins}/{decided - s.wins}</div></td>
+      <td className="num">{s.bets ? fmt(s.odds_sum / s.bets, 2) : "–"}</td>
+      <td className={`num ${tone(s.profit)}`}>{s.bets ? signed(s.profit) : "–"}</td>
+      <td className={`num ${tone(roi)}`}>{roiText(roi)}</td>
+    </>
+  );
+}
+
+function add(a: GridSums | undefined, b: GridSums): GridSums {
+  if (!a) return { bets: b.bets, wins: b.wins, pushes: b.pushes, profit: b.profit, odds_sum: b.odds_sum };
+  return { bets: a.bets + b.bets, wins: a.wins + b.wins, pushes: a.pushes + b.pushes, profit: a.profit + b.profit, odds_sum: a.odds_sum + b.odds_sum };
+}
+
+/** Eine Kombination aufgeteilt nach Geschlecht, Liga und Saison. */
+function Detail({ row, market, compIds, excludeErrors, competitions }: {
+  row: GridRow; market: string; compIds: number[]; excludeErrors: boolean; competitions: Competition[];
+}) {
+  const d = useLoad<GridDetail>(() => api.strategyGridDetail({
+    competition_ids: compIds, exclude_errors: excludeErrors, market, side: row.side,
+    odds_range: [row.odds_low, row.odds_high],
+    line_range: row.line_low === null || row.line_high === null ? null : [row.line_low, row.line_high],
+    min_games: row.min_games,
+  }), [key(row)]);
+  const groups = useMemo(() => {
+    const comp = new Map(competitions.map((c) => [c.id, c]));
+    const gender: Record<string, GridSums> = {};
+    const league: Record<string, { name: string; gender: string; sums: GridSums }> = {};
+    for (const c of d.data?.competitions ?? []) {
+      const info = comp.get(c.competition_id);
+      const g = info?.gender ?? "?";
+      const name = info ? leagueName(info) : `Wettbewerb ${c.competition_id}`;
+      gender[g] = add(gender[g], c);
+      const k = `${name}|${g}`;
+      league[k] = { name, gender: g, sums: add(league[k]?.sums, c) };
+    }
+    return {
+      gender: Object.entries(gender).sort((a, b) => b[1].bets - a[1].bets),
+      league: Object.values(league).sort((a, b) => b.sums.bets - a.sums.bets),
+    };
+  }, [d.data, competitions]);
+
+  if (d.error) return <div className="error">{d.error}</div>;
+  if (!d.data) return <div className="muted small">Lade Aufteilung …</div>;
+  const head = <><th className="num">Wetten</th><th className="num">Treffer</th><th className="num">Ø Quote</th><th className="num">Profit</th><th className="num">Rendite</th></>;
+  return (
+    <div className="grid-detail">
+      <div>
+        <h4>Nach Geschlecht</h4>
+        <table>
+          <thead><tr><th></th>{head}</tr></thead>
+          <tbody>
+            {groups.gender.map(([g, s]) => <tr key={g}><td>{GENDER[g] ?? g}</td><SumCells s={s} /></tr>)}
+          </tbody>
+        </table>
+        <h4>Nach Saison</h4>
+        <table>
+          <thead><tr><th></th>{head}</tr></thead>
+          <tbody>
+            {d.data.seasons.map((s) => <tr key={s.season}><td>{s.season}</td><SumCells s={s} /></tr>)}
+          </tbody>
+        </table>
+      </div>
+      <div>
+        <h4>Nach Liga</h4>
+        <table>
+          <thead><tr><th>Liga</th>{head}</tr></thead>
+          <tbody>
+            {groups.league.map((l) => (
+              <tr key={`${l.name}|${l.gender}`}>
+                <td>{l.name} <span className="tag">{GENDER[l.gender] ?? l.gender}</span></td>
+                <SumCells s={l.sums} />
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+/** Strategien automatisch erzeugen: alle Kombinationen aus Quotenbereich, Over-Linie und Mindest-Spielen für einen Markt. */
 export default function AutoStrategiesPage() {
   const navigate = useNavigate();
   const { competitions } = useCompetition();
@@ -44,19 +137,21 @@ export default function AutoStrategiesPage() {
   const [oddsText, setOddsText] = useState(rangesText(DEFAULT_ODDS));
   const [lineText, setLineText] = useState(rangesText(DEFAULT_LINES));
   const [noLine, setNoLine] = useState(true);
-  const [minGames, setMinGames] = useState(3);
+  const [minGames, setMinGames] = useState<number[]>([5, 10, 15, 20]);
   const [minBets, setMinBets] = useState(0);
   const [sort, setSort] = useState<SortKey>("order");
+  const [groupBy, setGroupBy] = useState<GroupBy>("odds");
   const [data, setData] = useState<GridResult | null>(null);
-  const [usedMinGames, setUsedMinGames] = useState(3);
+  const [query, setQuery] = useState<{ ids: number[]; excludeErrors: boolean } | null>(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<Record<string, number>>({});
+  const [open, setOpen] = useState<string | null>(null);
 
-  const toggleSide = (s: string) => setSides(sides.includes(s) ? sides.filter((x) => x !== s) : [...sides, s]);
+  const toggle = <T,>(list: T[], x: T) => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x]);
   const odds = parseRanges(oddsText);
   const lines = lineText.trim() ? parseRanges(lineText) : [];
-  const combos = (odds?.length ?? 0) * sides.length * ((lines?.length ?? 0) + (noLine ? 1 : 0));
+  const combos = (odds?.length ?? 0) * sides.length * minGames.length * ((lines?.length ?? 0) + (noLine ? 1 : 0));
 
   const run = async (testSeason: string | null = null) => {
     if (!odds) return setError("Quotenbereiche nicht lesbar, z. B. „1,1 bis 1,3; 1,31 bis 1,5“");
@@ -67,7 +162,8 @@ export default function AutoStrategiesPage() {
         competition_ids: gameFilter.ids, exclude_errors: gameFilter.excludeErrors, market, odds_sides: sides,
         odds_ranges: odds, line_ranges: lines, with_no_line: noLine, min_games: minGames, test_season: testSeason,
       });
-      setData(res); setUsedMinGames(minGames); setSaved({});
+      setData(res); setSaved({}); setOpen(null);
+      setQuery({ ids: gameFilter.ids, excludeErrors: gameFilter.excludeErrors });
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -75,23 +171,36 @@ export default function AutoStrategiesPage() {
     }
   };
 
-  const rows = useMemo(() => {
+  // Gruppen: je Quotenbereich (und Mindest-Spiele) bzw. je Mindest-Spiele; innerhalb sortiert
+  const groups = useMemo(() => {
     const list = (data?.rows ?? []).filter((r) => r.bets >= minBets);
-    if (sort === "order") return list;
-    return [...list].sort((a, b) => ((b[sort] ?? -1e9) as number) - ((a[sort] ?? -1e9) as number));
-  }, [data, minBets, sort]);
+    const sorted = sort === "order" ? list : [...list].sort((a, b) => ((b[sort] ?? -1e9) as number) - ((a[sort] ?? -1e9) as number));
+    if (groupBy === "none") return [{ id: "all", title: null as string | null, first: null as GridRow | null, rows: sorted }];
+    const map = new Map<string, { id: string; title: string | null; first: GridRow | null; rows: GridRow[] }>();
+    for (const r of sorted) {
+      const id = groupBy === "odds" ? `${r.min_games}|${r.side}|${r.odds_low}` : `${r.min_games}`;
+      const title = groupBy === "odds"
+        ? `${SIDE[r.side]} ${num(r.odds_low)} – ${num(r.odds_high)} · ${gamesText(r.min_games)}`
+        : gamesText(r.min_games);
+      if (!map.has(id)) map.set(id, { id, title, first: r, rows: [] });
+      map.get(id)!.rows.push(r);
+    }
+    return [...map.values()];
+  }, [data, minBets, sort, groupBy]);
 
   const save = async (r: GridRow) => {
     try {
-      const res: any = await api.saveStrategy(strategyOf(r, data!.market, markets, usedMinGames));
+      const res: any = await api.saveStrategy(strategyOf(r, data!.market, markets));
       setSaved({ ...saved, [key(r)]: res?.id });
     } catch (e: any) {
       setError(e.message);
     }
   };
 
+  const multiMin = (data?.rows ?? []).some((r) => r.min_games !== data!.rows[0].min_games);
+  const cols = 9 + (multiMin && groupBy === "none" ? 1 : 0) + (data?.test_season ? 1 : 0);
   const th = (k: SortKey, label: string, title?: string) => (
-    <th className="num sortable" title={title} onClick={() => setSort(sort === k ? "order" : k)} style={{ cursor: "pointer" }}>
+    <th className="num" title={title} onClick={() => setSort(sort === k ? "order" : k)} style={{ cursor: "pointer" }}>
       {label}{sort === k ? " ▼" : ""}
     </th>
   );
@@ -101,9 +210,9 @@ export default function AutoStrategiesPage() {
       <div className="topbar"><h1>Auto-Strategien</h1></div>
       <div className="panel">
         <div className="small muted" style={{ marginBottom: 8 }}>
-          Rechnet für einen Markt jede Kombination aus Quotenbereich und Over-Linie durch. Beispiel Heimsieg: zuerst alle
-          Bereiche der <b>Heimquote</b> mit jeder Over-Linie, dann dieselben Bereiche der <b>Gastquote</b> mit jeder Over-Linie,
-          und jeweils zusätzlich <b>ohne Over-Linie</b>. Gesetzt wird immer auf den gewählten Markt.
+          Rechnet für einen Markt jede Kombination aus Quotenbereich, Over-Linie und Mindest-Spielen durch. Beispiel Heimsieg:
+          zuerst alle Bereiche der <b>Heimquote</b> mit jeder Over-Linie, dann dieselben Bereiche der <b>Gastquote</b>, jeweils
+          zusätzlich <b>ohne Over-Linie</b>. Gesetzt wird immer auf den gewählten Markt.
         </div>
         {gameFilter.ui}
         <div className="auto-form">
@@ -116,7 +225,7 @@ export default function AutoStrategiesPage() {
             <div className="small muted">Quotenbereiche gelten für</div>
             <div className="row">
               {(["home", "away", "draw"] as const).map((s) => (
-                <label key={s} className="small"><input type="checkbox" checked={sides.includes(s)} onChange={() => toggleSide(s)} /> {SIDE[s]}</label>
+                <label key={s} className="small"><input type="checkbox" checked={sides.includes(s)} onChange={() => setSides(toggle(sides, s))} /> {SIDE[s]}</label>
               ))}
             </div>
           </div>
@@ -126,14 +235,22 @@ export default function AutoStrategiesPage() {
           <label>Over-Linien (mit ; trennen, leer = keine)
             <textarea rows={2} value={lineText} onChange={(e) => setLineText(e.target.value)} className={lines ? "" : "invalid"} />
           </label>
+          <div>
+            <div className="small muted">Beide Teams mindestens … Spiele (mehrere wählbar, jede wird einzeln gerechnet)</div>
+            <div className="row">
+              {MIN_GAMES.map((n) => (
+                <label key={n} className="small"><input type="checkbox" checked={minGames.includes(n)}
+                  onChange={() => setMinGames(toggle(minGames, n).sort((a, b) => a - b))} /> {n ? `ab ${n}` : "alle"}</label>
+              ))}
+            </div>
+          </div>
           <div className="row">
             <label className="small"><input type="checkbox" checked={noLine} onChange={(e) => setNoLine(e.target.checked)} /> zusätzlich ohne Over-Linie</label>
-            <label className="small">min. Spiele je Team <input className="cell" type="number" min={0} value={minGames} onChange={(e) => setMinGames(Number(e.target.value))} style={{ width: 60 }} /></label>
             <button className="secondary" onClick={() => { setOddsText(rangesText(DEFAULT_ODDS)); setLineText(rangesText(DEFAULT_LINES)); }}>Standard</button>
           </div>
         </div>
         <div className="row" style={{ marginTop: 10, alignItems: "center" }}>
-          <button onClick={() => run()} disabled={running || !sides.length || !odds || lines === null || !combos || !gameFilter.ids.length}>
+          <button onClick={() => run()} disabled={running || !sides.length || !minGames.length || !odds || lines === null || !combos || !gameFilter.ids.length}>
             {running ? "Rechne …" : `${combos} Strategien erzeugen`}
           </button>
           <span className="small muted">{gameFilter.ids.length} Wettbewerbe gewählt</span>
@@ -141,11 +258,18 @@ export default function AutoStrategiesPage() {
         {error && <div className="error" style={{ marginTop: 8 }}>{error}</div>}
       </div>
 
-      {data && (
+      {data && query && (
         <div className="panel table-wrap">
           <div className="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-            <h2 style={{ margin: 0 }}>{markets[data.market] ?? data.market}: {rows.length} von {data.rows.length} Kombinationen</h2>
+            <h2 style={{ margin: 0 }}>{markets[data.market] ?? data.market}: {data.rows.length} Kombinationen</h2>
             <div className="row" style={{ alignItems: "center" }}>
+              <label className="small">Gruppieren{" "}
+                <select value={groupBy} onChange={(e) => setGroupBy(e.target.value as GroupBy)}>
+                  <option value="odds">nach Quote</option>
+                  <option value="min_games">nach Mindest-Spielen</option>
+                  <option value="none">nicht gruppieren</option>
+                </select>
+              </label>
               <label className="small">mind. Wetten <input className="cell" type="number" min={0} value={minBets} onChange={(e) => setMinBets(Number(e.target.value))} style={{ width: 60 }} /></label>
               {data.seasons.length > 1 && (
                 <label className="small">Prüf-Saison{" "}
@@ -157,13 +281,15 @@ export default function AutoStrategiesPage() {
             </div>
           </div>
           <div className="small muted" style={{ margin: "4px 0 8px" }}>
-            Einsatz 1 je Wette. Spaltenkopf anklicken zum Sortieren. Ampel wie bei den Strategien: Lern-Saisons gegen die
-            Prüf-Saison{data.test_season ? ` ${data.test_season}` : ""}; unter 30 Wetten grau.
+            Einsatz 1 je Wette. Spaltenkopf anklicken zum Sortieren (innerhalb der Gruppe). Die Gruppenzeile zeigt, wie viele
+            Spiele es mit dieser Quote insgesamt gibt (jede Linie). „Details“ teilt eine Zeile nach Geschlecht, Liga und Saison auf.
+            Ampel: Lern-Saisons gegen die Prüf-Saison{data.test_season ? ` ${data.test_season}` : ""}; unter 30 Wetten grau.
           </div>
           <table className="grid-table">
             <thead>
               <tr>
                 <th>Quote</th><th>Over-Linie</th>
+                {multiMin && groupBy === "none" && <th>Spiele je Team</th>}
                 {th("bets", "Wetten")}{th("hit_rate", "Trefferquote")}{th("avg_odds", "Ø Quote", "durchschnittliche Quote des gesetzten Marktes")}
                 {th("profit", "Profit")}{th("roi", "Rendite")}
                 {data.test_season && <th className="num">Prüf-Saison</th>}
@@ -171,39 +297,70 @@ export default function AutoStrategiesPage() {
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => {
-                const [icon, color] = LIGHT[r.light];
-                const id = saved[key(r)];
-                return (
-                  <tr key={key(r)} className={r.line_low === null ? "grid-noline" : ""}>
-                    <td><b>{SIDE[r.side]}</b> {num(r.odds_low)} – {num(r.odds_high)}</td>
-                    <td>{rangeText(r.line_low, r.line_high)}</td>
-                    <td className="num">{r.bets}</td>
-                    <td className="num">{pct(r.hit_rate)}<div className="tiny muted">{r.wins}/{r.losses}{r.pushes ? ` · ${r.pushes} zurück` : ""}</div></td>
-                    <td className="num">{fmt(r.avg_odds, 2)}</td>
-                    <td className={`num ${tone(r.profit)}`}>{r.bets ? signed(r.profit) : "–"}</td>
-                    <td className={`num ${tone(r.roi)}`} title={r.roi_low !== null ? `95 %: ${pct(r.roi_low)} bis ${pct(r.roi_high)}` : undefined}>
-                      {r.bets ? `${r.roi! > 0 ? "+" : ""}${fmt(r.roi! * 100, 1)} %` : "–"}
-                    </td>
-                    {data.test_season && (
-                      <td className={`num ${tone(r.test?.roi)}`}>
-                        {r.test?.bets ? `${r.test.roi! > 0 ? "+" : ""}${fmt(r.test.roi! * 100, 1)} %` : "–"}
-                        <div className="tiny muted">{r.test?.bets ?? 0} W.</div>
+              {groups.map((g) => (
+                <Fragment key={g.id}>
+                  {g.title && g.first && (
+                    <tr className="grid-group">
+                      <td colSpan={cols}>
+                        <b>{g.title}</b>
+                        {groupBy === "odds" && (
+                          <span className="small"> · <b>{g.first.group_bets}</b> Spiele mit dieser Quote · Profit{" "}
+                            <span className={tone(g.first.group_profit)}>{signed(g.first.group_profit)}</span> · Rendite{" "}
+                            <span className={tone(g.first.group_roi)}>{roiText(g.first.group_roi)}</span></span>
+                        )}
+                        {groupBy === "min_games" && <span className="small muted"> · {g.rows.length} Kombinationen</span>}
                       </td>
-                    )}
-                    <td title={r.light_reason}><span style={{ color, fontSize: 16 }}>{icon}</span></td>
-                    <td style={{ whiteSpace: "nowrap" }}>
-                      {id ? <span className="tag good">gespeichert #{id}</span> : (
-                        <>
-                          <button className="secondary small-btn" disabled={!r.bets} onClick={() => save(r)} title="Als Strategie speichern">Speichern</button>{" "}
-                          <button className="secondary small-btn" onClick={() => navigate("/strategien", { state: { draft: strategyOf(r, data.market, markets, usedMinGames) } })}
-                            title="Im Baukasten öffnen und dort weiter verfeinern">Baukasten</button>
-                        </>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
+                    </tr>
+                  )}
+                  {g.rows.map((r) => {
+                    const [icon, color] = LIGHT[r.light];
+                    const id = saved[key(r)];
+                    const isOpen = open === key(r);
+                    return (
+                      <Fragment key={key(r)}>
+                        <tr className={`${r.line_low === null ? "grid-noline" : ""} ${isOpen ? "selected" : ""}`}>
+                          <td><b>{SIDE[r.side]}</b> {num(r.odds_low)} – {num(r.odds_high)}</td>
+                          <td>{rangeText(r.line_low, r.line_high)}</td>
+                          {multiMin && groupBy === "none" && <td>{gamesText(r.min_games)}</td>}
+                          <td className="num">{r.bets}</td>
+                          <td className="num">{pct(r.hit_rate)}<div className="tiny muted">{r.wins}/{r.losses}{r.pushes ? ` · ${r.pushes} zurück` : ""}</div></td>
+                          <td className="num">{fmt(r.avg_odds, 2)}</td>
+                          <td className={`num ${tone(r.profit)}`}>{r.bets ? signed(r.profit) : "–"}</td>
+                          <td className={`num ${tone(r.roi)}`} title={r.roi_low !== null ? `95 %: ${pct(r.roi_low)} bis ${pct(r.roi_high)}` : undefined}>
+                            {r.bets ? roiText(r.roi) : "–"}
+                          </td>
+                          {data.test_season && (
+                            <td className={`num ${tone(r.test?.roi)}`}>
+                              {r.test?.bets ? roiText(r.test.roi) : "–"}
+                              <div className="tiny muted">{r.test?.bets ?? 0} W.</div>
+                            </td>
+                          )}
+                          <td title={r.light_reason}><span style={{ color, fontSize: 16 }}>{icon}</span></td>
+                          <td style={{ whiteSpace: "nowrap" }}>
+                            <button className="secondary small-btn" disabled={!r.bets} onClick={() => setOpen(isOpen ? null : key(r))}>
+                              {isOpen ? "Details ▲" : "Details"}
+                            </button>{" "}
+                            {id ? <span className="tag good">gespeichert #{id}</span> : (
+                              <>
+                                <button className="secondary small-btn" disabled={!r.bets} onClick={() => save(r)} title="Als Strategie speichern">Speichern</button>{" "}
+                                <button className="secondary small-btn" onClick={() => navigate("/strategien", { state: { draft: strategyOf(r, data.market, markets) } })}
+                                  title="Im Baukasten öffnen und dort weiter verfeinern">Baukasten</button>
+                              </>
+                            )}
+                          </td>
+                        </tr>
+                        {isOpen && (
+                          <tr className="grid-detail-row">
+                            <td colSpan={cols}>
+                              <Detail row={r} market={data.market} compIds={query.ids} excludeErrors={query.excludeErrors} competitions={competitions} />
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    );
+                  })}
+                </Fragment>
+              ))}
             </tbody>
           </table>
         </div>

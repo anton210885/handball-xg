@@ -325,3 +325,9 @@ button.tag-btn:hover { filter: brightness(0.95); text-decoration: underline; }
 .auto-form textarea.invalid { outline: 2px solid var(--bad); }
 .grid-table tr.grid-noline td { background: rgba(127, 127, 127, .06); }
 .small-btn { padding: 3px 8px; font-size: 12px; }
+.grid-table tr.grid-group td { background: var(--accent-soft, rgba(80, 120, 255, .08)); padding-top: 10px; }
+.grid-table tr.grid-detail-row > td { background: rgba(127, 127, 127, .04); padding: 10px 12px 14px; }
+.grid-detail { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 16px; }
+.grid-detail h4 { margin: 6px 0 4px; }
+.grid-detail table { width: 100%; }
+@media (max-width: 760px) { .grid-detail { grid-template-columns: 1fr; } }

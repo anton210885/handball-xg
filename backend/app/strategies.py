@@ -467,45 +467,95 @@ def metric_impact(strategy, rows: list[dict], names, market: str | None = None, 
 ODDS_FORMULA = {"home": "home", "away": "away", "draw": "Draw"}
 
 
-def grid(rows: list[dict], market: str, odds_sides: list[str], odds_ranges, line_ranges, with_no_line: bool = True,
-         min_games: int = 0, test_season: str | None = None) -> list[dict]:
-    """Automatisch erzeugte Strategien: jede Kombination aus Quotenbereich (Heim- oder Gastquote) und Over-Linie.
-
-    Gesetzt wird immer auf `market`; die Bedingungen sind „Quote im Bereich“ und „Over-Linie im Bereich“
-    (bzw. ohne Linien-Bedingung). Je Kombination Wetten, Treffer, Ø Quote, Profit, Rendite und Ampel."""
-    odds_ranges = [(min(a, b), max(a, b)) for a, b in odds_ranges]
-    line_ranges = [(min(a, b), max(a, b)) for a, b in line_ranges]
-    lines: list[tuple[float, float] | None] = [*line_ranges, *([None] if with_no_line else [])]
-    played = []
+def _grid_bets(rows: list[dict], market: str) -> list[dict]:
+    """Alle beendeten Spiele, die sich für `market` abrechnen lassen (Einsatz 1)."""
+    out = []
     for r in rows:
         g, f = r["game"], r["features"]
-        if not g.finished or f.get("home_games", 0) < min_games or f.get("away_games", 0) < min_games:
+        if not g.finished:
             continue
         result, odds = settle(market, g, f)
         if result is None or not odds or odds <= 1:
             continue
         profit = (odds - 1) if result == "win" else (0.0 if result == "push" else -1.0)
-        played.append({"row": r, "result": result, "odds": odds, "profit": profit})
+        out.append({"row": r, "result": result, "odds": odds, "profit": profit})
+    return out
+
+
+def _in(f: dict, key: str, lo, hi) -> bool:
+    v = f.get(key)
+    return v is not None and lo <= v <= hi
+
+
+def grid_filter(bets: list[dict], side: str, odds_range, line_range=None, min_games: int = 0) -> list[dict]:
+    out = []
+    for b in bets:
+        f = b["row"]["features"]
+        if f.get("home_games", 0) < min_games or f.get("away_games", 0) < min_games:
+            continue
+        if not _in(f, f"odds_{side}", *odds_range):
+            continue
+        if line_range is not None and not _in(f, "over_line", *line_range):
+            continue
+        out.append(b)
+    return out
+
+
+def grid(rows: list[dict], market: str, odds_sides: list[str], odds_ranges, line_ranges, with_no_line: bool = True,
+         min_games: int | list[int] = 0, test_season: str | None = None) -> list[dict]:
+    """Automatisch erzeugte Strategien: jede Kombination aus Quotenbereich (Heim- oder Gastquote), Over-Linie
+    und Mindestzahl Spiele je Team.
+
+    Gesetzt wird immer auf `market`; die Bedingungen sind „Quote im Bereich“, „Over-Linie im Bereich“
+    (bzw. ohne Linien-Bedingung) und „beide Teams mindestens N Spiele“. Je Kombination Wetten, Treffer,
+    Ø Quote, Profit, Rendite und Ampel; `group_bets` = alle Spiele mit dieser Quote (jede Linie)."""
+    odds_ranges = [(min(a, b), max(a, b)) for a, b in odds_ranges]
+    line_ranges = [(min(a, b), max(a, b)) for a, b in line_ranges]
+    lines: list[tuple[float, float] | None] = [*line_ranges, *([None] if with_no_line else [])]
+    min_list = sorted(set(min_games)) if isinstance(min_games, (list, tuple)) else [min_games]
+    played = _grid_bets(rows, market)
 
     out = []
-    for side in odds_sides:
-        key = f"odds_{side}"
-        for lo, hi in odds_ranges:
-            in_odds = [b for b in played if (v := b["row"]["features"].get(key)) is not None and lo <= v <= hi]
-            for lr in lines:
-                bets = in_odds if lr is None else [
-                    b for b in in_odds if (v := b["row"]["features"].get("over_line")) is not None and lr[0] <= v <= lr[1]]
-                rules = [{"formula": f"{ODDS_FORMULA[side]} >= {lo:g}"}, {"formula": f"{ODDS_FORMULA[side]} <= {hi:g}"}]
-                if lr is not None:
-                    rules += [{"formula": f"over >= {lr[0]:g}"}, {"formula": f"over <= {lr[1]:g}"}]
-                rated = rate(bets, 1.0, test_season)
-                out.append({
-                    "side": side, "odds_low": lo, "odds_high": hi,
-                    "line_low": lr[0] if lr else None, "line_high": lr[1] if lr else None,
-                    "rules": rules, **{k: rated["total"][k] for k in (
-                        "bets", "wins", "pushes", "losses", "hit_rate", "avg_odds", "profit", "roi", "roi_low", "roi_high")},
-                    "train": rated["train"] and {k: rated["train"][k] for k in ("bets", "profit", "roi")},
-                    "test": rated["test"] and {k: rated["test"][k] for k in ("bets", "profit", "roi")},
-                    "light": rated["light"], "light_reason": rated["light_reason"],
-                })
+    for mg in min_list:
+        for side in odds_sides:
+            for lo, hi in odds_ranges:
+                in_odds = grid_filter(played, side, (lo, hi), None, mg)
+                group = summarize(in_odds, 1.0)
+                for lr in lines:
+                    bets = in_odds if lr is None else [b for b in in_odds if _in(b["row"]["features"], "over_line", *lr)]
+                    rules = [{"formula": f"{ODDS_FORMULA[side]} >= {lo:g}"}, {"formula": f"{ODDS_FORMULA[side]} <= {hi:g}"}]
+                    if lr is not None:
+                        rules += [{"formula": f"over >= {lr[0]:g}"}, {"formula": f"over <= {lr[1]:g}"}]
+                    rated = rate(bets, 1.0, test_season)
+                    out.append({
+                        "side": side, "odds_low": lo, "odds_high": hi, "min_games": mg,
+                        "line_low": lr[0] if lr else None, "line_high": lr[1] if lr else None,
+                        "group_bets": group["bets"], "group_profit": group["profit"], "group_roi": group["roi"],
+                        "rules": rules, **{k: rated["total"][k] for k in (
+                            "bets", "wins", "pushes", "losses", "hit_rate", "avg_odds", "profit", "roi", "roi_low", "roi_high")},
+                        "train": rated["train"] and {k: rated["train"][k] for k in ("bets", "profit", "roi")},
+                        "test": rated["test"] and {k: rated["test"][k] for k in ("bets", "profit", "roi")},
+                        "light": rated["light"], "light_reason": rated["light_reason"],
+                    })
     return out
+
+
+def grid_detail(rows: list[dict], market: str, side: str, odds_range, line_range=None, min_games: int = 0) -> dict:
+    """Eine Kombination aufgeteilt nach Wettbewerb (für Liga/Geschlecht) und Saison: Rohsummen je Gruppe."""
+    bets = grid_filter(_grid_bets(rows, market), side, odds_range, line_range, min_games)
+
+    def sums(group: list[dict]) -> dict:
+        return {"bets": len(group), "wins": sum(b["result"] == "win" for b in group),
+                "pushes": sum(b["result"] == "push" for b in group),
+                "profit": sum(b["profit"] for b in group), "odds_sum": sum(b["odds"] for b in group)}
+
+    by_comp, by_season = defaultdict(list), defaultdict(list)
+    for b in bets:
+        g = b["row"]["game"]
+        by_comp[g.competition_id].append(b)
+        by_season[season_of(g)].append(b)
+    return {
+        "total": sums(bets),
+        "competitions": [{"competition_id": k, **sums(v)} for k, v in by_comp.items()],
+        "seasons": [{"season": k, **sums(v)} for k, v in sorted(by_season.items(), key=lambda x: season_order(x[0]))],
+    }

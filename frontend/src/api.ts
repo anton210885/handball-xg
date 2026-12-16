@@ -171,6 +171,7 @@ export type Rule = { feature?: string; op?: string; value?: number; formula?: st
 export type GridPart = { bets: number; profit: number | null; roi: number | null };
 export type GridRow = {
   side: "home" | "away" | "draw"; odds_low: number; odds_high: number; line_low: number | null; line_high: number | null;
+  min_games: number; group_bets: number; group_profit: number; group_roi: number | null;
   rules: Rule[]; bets: number; wins: number; pushes: number; losses: number; hit_rate: number | null; avg_odds: number | null;
   profit: number; roi: number | null; roi_low: number | null; roi_high: number | null;
   train: GridPart | null; test: GridPart | null; light: "green" | "yellow" | "red" | "grey"; light_reason: string;
@@ -178,7 +179,15 @@ export type GridRow = {
 export type GridResult = { market: string; test_season: string | null; seasons: string[]; rows: GridRow[] };
 export type GridIn = {
   competition_ids: number[]; exclude_errors: boolean; market: string; odds_sides: string[];
-  odds_ranges: [number, number][]; line_ranges: [number, number][]; with_no_line: boolean; min_games: number; test_season?: string | null;
+  odds_ranges: [number, number][]; line_ranges: [number, number][]; with_no_line: boolean; min_games: number[]; test_season?: string | null;
+};
+export type GridSums = { bets: number; wins: number; pushes: number; profit: number; odds_sum: number };
+export type GridDetail = {
+  total: GridSums; competitions: (GridSums & { competition_id: number })[]; seasons: (GridSums & { season: string })[];
+};
+export type GridDetailIn = {
+  competition_ids: number[]; exclude_errors: boolean; market: string; side: string;
+  odds_range: [number, number]; line_range: [number, number] | null; min_games: number;
 };
 export type Strategy = { id?: number; name: string; market: string; rules: Rule[]; min_games: number; notes?: string | null; min_odds?: number | null; max_odds?: number | null; stake?: number; archived?: boolean };
 export type MetricDetails = { label: string; description: string; formula: string; source: string; timing: string };
@@ -344,6 +353,7 @@ export const api = {
       body: JSON.stringify({ strategy, competition_ids, exclude_errors: excludeErrors, line_ranges: lineRanges, odds_ranges: oddsRanges, hdp_ranges: hdpRanges }),
     }),
   strategyGrid: (body: GridIn) => request<GridResult>("/strategies/grid", { method: "POST", body: JSON.stringify(body) }),
+  strategyGridDetail: (body: GridDetailIn) => request<GridDetail>("/strategies/grid/detail", { method: "POST", body: JSON.stringify(body) }),
   strategyRate: (competition_ids: number[], excludeErrors: boolean, testSeason: string | null) =>
     request<StrategyRateResult>("/strategies/rate", { method: "POST", body: JSON.stringify({ competition_ids, exclude_errors: excludeErrors, test_season: testSeason }) }),
   strategySummary: (competition_ids: number[]) =>

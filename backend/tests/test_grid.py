@@ -26,3 +26,22 @@ def test_grid_combinations_and_results():
     assert no_line["bets"] == 1 and no_line["hit_rate"] == 1
     # Gastquote 3,0 liegt in keinem Bereich – gesetzt wird trotzdem auf Heimsieg
     assert sum(r["bets"] for r in res if r["side"] == "away") == 0
+
+
+def test_grid_min_games_and_group_total():
+    rows = [_row(1, 30, 25, 1.25, 4.0, 52.5), _row(2, 24, 28, 1.20, 4.5, 40.5)]
+    rows[1]["features"]["home_games"] = 2  # Heimteam erst 2 Spiele
+    res = grid(rows, "home", ["home"], [(1.1, 1.3)], [(50.5, 54.5)], True, [0, 5])
+    by = {(r["min_games"], r["line_low"]): r for r in res}
+    assert by[(0, 50.5)]["group_bets"] == 2 and by[(0, 50.5)]["bets"] == 1  # Gruppe zählt jede Linie
+    assert by[(5, None)]["bets"] == 1 and by[(5, None)]["group_bets"] == 1
+
+
+def test_grid_detail_splits_by_competition_and_season():
+    from app.strategies import grid_detail
+    rows = [_row(1, 30, 25, 1.25, 4.0, 52.5), _row(2, 24, 28, 1.20, 4.5, 53.5, season="26/27")]
+    rows[0]["game"].competition_id, rows[1]["game"].competition_id = 7, 8
+    d = grid_detail(rows, "home", "home", (1.1, 1.3), (50.5, 54.5))
+    assert d["total"]["bets"] == 2 and d["total"]["wins"] == 1
+    assert {c["competition_id"]: c["bets"] for c in d["competitions"]} == {7: 1, 8: 1}
+    assert [s["season"] for s in d["seasons"]] == ["25/26", "26/27"]
