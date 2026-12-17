@@ -27,7 +27,8 @@ export default function TelegramPanel() {
       <h2>Telegram</h2>
       <div className="small muted" style={{ marginBottom: 8 }}>
         Nachricht bei jedem neuen Tipp{s && !s.lights.includes("all") ? ` von Strategien mit ${s.lights.map((l) => LIGHT_NAME[l] ?? l).join(" oder ")}er Ampel` : ""}, jeden Morgen um {s?.daily_hour ?? 8} Uhr
-        (Schweizer Zeit) eine Übersicht der Tipps des Tages und nach dem Spiel das Ergebnis. Jede Nachricht kommt nur einmal.
+        (Schweizer Zeit) eine Übersicht der Tipps des Tages, einen Serien-Alarm für Spiele des Tages (Team-Serie über Median ⚠️ oder
+        über Rekord 🚨) und nach dem Spiel das Ergebnis. Jede Nachricht kommt nur einmal.
       </div>
       {s && !s.token && (
         <div className="small" style={{ marginBottom: 8 }}>

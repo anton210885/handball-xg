@@ -52,3 +52,15 @@ def test_runs_average_and_median_from_two():
     assert r["current"] == {"kind": "U", "length": 4}
     single = runs(list("OUOU"))
     assert single["runs_over"] == 0 and single["avg_over"] is None and single["median_under"] is None
+
+
+def test_alarm_over_median_and_record():
+    # abgeschlossene Over-Serien 2, 4, 3 → Median 3, Rekord 4
+    base = list("OOUOOOOUOOOU")
+    assert runs(base + list("OOO"))["alarm"] is None                       # 3 = Median → kein Alarm
+    a = runs(base + list("OOOO"))["alarm"]
+    assert a["level"] == "median" and a["kind"] == "O" and a["ref"] == 3   # 4 > Median 3, = Rekord
+    r = runs(base + list("OOOOO"))["alarm"]
+    assert r["level"] == "record" and r["ref"] == 4                        # 5 > Rekord 4
+    assert runs(base + list("O"))["alarm"] is None                         # einzelnes Over ist keine Serie
+    assert runs(list("OOOO"))["alarm"] is None                             # ohne frühere Serien kein Maßstab

@@ -385,3 +385,8 @@ td.ou-lean-U { color: #c26a1b; font-weight: 600; }
 .sc-teams .streak-card { background: var(--bg); border-color: transparent; }
 .sc-teams .sc-chip { background: var(--panel); }
 @media (max-width: 760px) { .show-m.sc-teams, div.show-m { display: block; } .ou-last { flex-wrap: wrap; } }
+
+/* Serien-Alarm */
+.alarm { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 10px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.alarm-median { background: #fff4d6; color: #8a5a00; border: 1px solid #f0d58a; }
+.alarm-record { background: #fde2e1; color: #a1261f; border: 1px solid #f3a9a5; }

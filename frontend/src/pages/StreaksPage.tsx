@@ -1,5 +1,5 @@
 import React, { Fragment, useMemo } from "react";
-import { api, LastGame, OU, StreakCounts, StreakLeague, StreakRuns } from "../api";
+import { api, LastGame, OU, StreakAlarm, StreakCounts, StreakLeague, StreakRuns } from "../api";
 import { fmt, pct } from "../labels";
 import { useLoad } from "../useLoad";
 import { usePersistentState } from "../usePersistentState";
@@ -25,12 +25,23 @@ function Current({ r }: { r: StreakRuns }) {
   return (
     <td style={{ whiteSpace: "nowrap" }}>
       <span className={`ou-badge ou-${kind}`}>{length}× {KIND[kind]}</span>
-      {kind !== "P" && length >= Math.max(3, (kind === "O" ? r.longest_over : r.longest_under)) && (
-        <span className="tiny muted" title="So lang wie die längste Serie bisher"> Rekord</span>
-      )}
+      <AlarmTag a={r.alarm} />
     </td>
   );
 }
+
+const num = (x: number) => String(x).replace(".", ",");
+
+/** 🚨 laufende Serie länger als der bisherige Rekord, ⚠️ länger als der Median der Serien ab 2 in Folge. */
+function AlarmTag({ a }: { a: StreakAlarm | null | undefined }) {
+  if (!a) return null;
+  const what = KIND[a.kind];
+  return a.level === "record"
+    ? <span className="alarm alarm-record" title={`${a.length}× ${what} in Folge – länger als die bisher längste ${what}-Serie (${a.ref})`}>🚨 über Rekord {a.ref}</span>
+    : <span className="alarm alarm-median" title={`${a.length}× ${what} in Folge – länger als der Median der ${what}-Serien ab 2 in Folge (${num(a.ref)}); Rekord ${a.record}`}>⚠️ über Median {num(a.ref)}</span>;
+}
+
+const hasAlarm = (r: StreakRuns) => !!r.alarm;
 
 /** Letzte Spiele als Kästchen, ältestes links, neuestes rechts. */
 function LastBoxes({ seq, games }: { seq: string; games?: LastGame[] }) {
@@ -79,6 +90,7 @@ function StreakCard({ r, title, sub, seasons, onTitle, children }: {
           {sub && <div className="tiny muted">{sub}</div>}
         </div>
         {kind && <span className={`ou-badge ou-${kind}`}>{length}× {KIND[kind]}</span>}
+        <AlarmTag a={r.alarm} />
       </div>
       <LastBoxes seq={r.last.slice(-10)} games={r.last_games?.slice(-10)} />
       <div className="sc-chips">
@@ -147,8 +159,8 @@ const sortRuns = <T extends StreakRuns>(list: T[], sort: Sort, name: (x: T) => s
           : name(a).localeCompare(name(b)));
 };
 
-function Teams({ league, seasons, sort }: { league: StreakLeague; seasons: string[]; sort: Sort }) {
-  const teams = sortRuns(league.teams, sort === "league" ? "current" : sort, (t) => t.team);
+function Teams({ league, seasons, sort, onlyAlarm }: { league: StreakLeague; seasons: string[]; sort: Sort; onlyAlarm: boolean }) {
+  const teams = sortRuns(onlyAlarm ? league.teams.filter(hasAlarm) : league.teams, sort === "league" ? "current" : sort, (t) => t.team);
   return (
     <>
     <div className="show-m sc-teams">
@@ -187,14 +199,23 @@ export default function StreaksPage() {
   const [search, setSearch] = usePersistentState("streaks.search", "");
   const [sort, setSort] = usePersistentState<Sort>("streaks.sort", "league");
   const [open, setOpen] = usePersistentState<string[]>("streaks.open", []);
+  const [onlyAlarm, setOnlyAlarm] = usePersistentState("streaks.onlyAlarm", false);
   const d = useLoad(() => api.streaks(excludeErrors), [excludeErrors]);
 
   const seasons = useMemo(() => (d.data?.seasons ?? []).slice(-3), [d.data]);
   const leagues = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const list = (d.data?.leagues ?? []).filter((l) => (gender === "all" || l.gender === gender) && (!q || l.league.toLowerCase().includes(q)));
+    const list = (d.data?.leagues ?? []).filter((l) => (gender === "all" || l.gender === gender) && (!q || l.league.toLowerCase().includes(q))
+      && (!onlyAlarm || hasAlarm(l) || l.teams.some(hasAlarm)));
     return sortRuns(list, sort, (l) => `${l.league} ${l.gender_label}`);
-  }, [d.data, gender, search, sort]);
+  }, [d.data, gender, search, sort, onlyAlarm]);
+  const alarms = useMemo(() => {
+    let rec = 0, med = 0;
+    for (const l of d.data?.leagues ?? []) for (const r of [l, ...l.teams]) {
+      if (r.alarm?.level === "record") rec++; else if (r.alarm) med++;
+    }
+    return { rec, med };
+  }, [d.data]);
   const id = (l: StreakLeague) => `${l.league}|${l.gender}`;
   const toggle = (k: string) => setOpen(open.includes(k) ? open.filter((x) => x !== k) : [...open, k]);
   const cols = 9 + seasons.length;
@@ -207,6 +228,7 @@ export default function StreaksPage() {
           Jedes beendete Spiel mit Over-Linie des Buchmachers: <b>Over</b> = mehr Tore als die Linie, <b>Under</b> = weniger,
           <b> Push</b> = genau die Linie (beendet eine Serie). Prozent = Over-Anteil ohne Push. Serien laufen über alle Saisons
           in zeitlicher Reihenfolge; <b>aktuell</b> = Serie bis zum letzten gespielten Spiel. Ab 55 % Over grün markiert, ab 55 % Under orange.
+          Alarm für die laufende Serie (ab 2 in Folge): <b>⚠️</b> länger als der Median der bisherigen Serien derselben Art, <b>🚨</b> länger als die bisher längste.
         </div>
         <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>
           <div className="seg">
@@ -221,6 +243,9 @@ export default function StreaksPage() {
             <option value="over">aktuelle Over-Serie</option>
             <option value="under">aktuelle Under-Serie</option>
           </select></label>
+          <label className="small" title="Nur Ligen und Teams, deren laufende Serie länger ist als der Median oder der bisherige Rekord">
+            <input type="checkbox" checked={onlyAlarm} onChange={(e) => setOnlyAlarm(e.target.checked)} /> nur Alarme
+            {d.data && <span className="muted"> (🚨 {alarms.rec} · ⚠️ {alarms.med})</span>}</label>
           <label className="small"><input type="checkbox" checked={excludeErrors} onChange={(e) => setExcludeErrors(e.target.checked)} /> Spiele mit Datenfehlern weglassen</label>
           {open.length > 0 && <button className="secondary" onClick={() => setOpen([])}>alle Teams zuklappen</button>}
         </div>
@@ -237,7 +262,7 @@ export default function StreaksPage() {
                 <StreakCard key={k} r={l} seasons={seasons} onTitle={() => toggle(k)}
                   title={<>{isOpen ? "▾" : "▸"} {l.league} <span className="tag">{l.gender_label}</span></>}
                   sub={`${l.teams.length} Teams · letztes Spiel ${new Date(l.last_game).toLocaleDateString("de-CH")}`}>
-                  {isOpen && <Teams league={l} seasons={seasons} sort={sort} />}
+                  {isOpen && <Teams league={l} seasons={seasons} sort={sort} onlyAlarm={onlyAlarm} />}
                 </StreakCard>
               );
             })}
@@ -273,7 +298,7 @@ export default function StreaksPage() {
                         <RunCells r={l} seasons={seasons} />
                       </tr>
                       {isOpen && (
-                        <tr className="grid-detail-row"><td colSpan={cols}><Teams league={l} seasons={seasons} sort={sort} /></td></tr>
+                        <tr className="grid-detail-row"><td colSpan={cols}><Teams league={l} seasons={seasons} sort={sort} onlyAlarm={onlyAlarm} /></td></tr>
                       )}
                     </Fragment>
                   );

@@ -11,7 +11,7 @@ from app.models import Competition, Game, Strategy, StrategyPick, Team
 
 class FakeContext:
     def __init__(self, session):
-        pass
+        self.games = [g for g in session.query(Game).all() if not g.finished]
 
     def light(self, s):
         return {"light": {1: "green", 2: "red", 3: "yellow"}[s.id], "roi": 0.081, "bets": 64}
@@ -21,6 +21,14 @@ class FakeContext:
 
     def streak_block(self, game):
         return ["🔁 Liga 4× Over"]
+
+    alarms: dict = {}
+
+    def upcoming(self):
+        return self.games
+
+    def game_alarms(self, game):
+        return FakeContext.alarms.get(game.id, [])
 
 
 @pytest.fixture
@@ -92,3 +100,22 @@ def test_streak_lines():
     assert "Liga: <b>4× Over</b> in Folge · letzte 10: 7/10 Over · 26/27: 55 % Over · Rekord 7× O / 3× U" in text
     assert "🟧🟧🟩🟩🟧🟩🟩🟩🟩🟩" in text
     assert "🏠 Vaslui: <b>2× Under</b> in Folge · letzte 10: 2/4 Over" in text and "✈️" not in text  # Gast ohne Daten
+
+
+def test_morning_alarm_once(db, monkeypatch):
+    monkeypatch.setattr(telegram, "ALARMS", {"median", "record"})
+    monkeypatch.setattr(FakeContext, "alarms", {10: [("Vaslui", {"level": "record", "kind": "O", "length": 6, "ref": 5, "median": 3})]})
+    out = []
+    assert telegram.notify(db, datetime(2026, 12, 17, 5), sender=out.append).get("alarms") is None  # vor 8 Uhr nicht
+    out.clear()
+    res = telegram.notify(db, datetime(2026, 12, 17, 7, 30), sender=out.append)
+    assert res["alarms"] == 1
+    alarm = next(m for m in out if "Serien-Alarm" in m)
+    assert "16:00 <b>Vaslui – Minaur &lt;Baia Mare&gt;</b>" in alarm and "Vaslui: 6× Over in Folge – 🚨 über Rekord 5" in alarm
+    out.clear()
+    assert telegram.notify(db, datetime(2026, 12, 17, 8), sender=out.append).get("alarms") is None  # nur einmal am Tag
+
+
+def test_alarm_text():
+    assert telegram.alarm_text({"level": "median", "kind": "U", "length": 4, "ref": 2.5, "median": 2.5}, short=True) == " ⚠️ über Median 2,5"
+    assert telegram.alarm_text(None) == ""

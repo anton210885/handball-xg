@@ -26,6 +26,8 @@ log = logging.getLogger(__name__)
 APP_URL = os.getenv("APP_URL", "https://141-144-248-91.sslip.io").rstrip("/")
 DAILY_HOUR = int(os.getenv("TELEGRAM_DAILY_HOUR", "8"))  # Schweizer Zeit
 # Nur Tipps von Strategien mit dieser Ampel (Komma-Liste; „all“ = jede aktive Strategie)
+# Serien-Alarm am Morgen für diese Stufen (median, record; leer = aus)
+ALARMS = {x.strip() for x in os.getenv("TELEGRAM_ALARMS", "median,record").split(",") if x.strip()}
 LIGHTS = {x.strip() for x in os.getenv("TELEGRAM_LIGHTS", "green,yellow").split(",") if x.strip()}
 CHAT_KEY = "telegram_chat_id"
 MARKET = {"over": "Over", "under": "Under", "home": "Heimsieg", "draw": "Unentschieden", "away": "Auswärtssieg",
@@ -173,16 +175,31 @@ class Context:
     def streak_block(self, game: Game) -> list[str]:
         """Over/Under-Serien (Tore gegen die Over-Linie) für Liga, Heim- und Gastteam:
         aktuelle Serie, letzte 10 als Kästchen, Over in den letzten 10, Over-Anteil der Saison, Rekord-Serien."""
+        lg = self.league_of(game)
+        if not lg:
+            return []
+        return streak_lines(lg, game.home_team_id, game.away_team_id, self.team_names, self._season)
+
+    def league_of(self, game: Game) -> dict | None:
         if self._streaks is None:
             res = self._streaks_mod.league_streaks(self.rows, self.team_names)
             from .pregame import league_label
             self._streaks = {(lg["league"], lg["gender"]): lg for lg in res["leagues"]}
             self._season = res["seasons"][-1] if res["seasons"] else None
             self._league_label = league_label
-        lg = self._streaks.get((self._league_label(game.competition), game.competition.gender))
+        return self._streaks.get((self._league_label(game.competition), game.competition.gender))
+
+    def upcoming(self) -> list[Game]:
+        return [r["game"] for r in self.rows if not r["game"].finished]
+
+    def game_alarms(self, game: Game) -> list[tuple[str, dict]]:
+        """Alarme der beiden Teams vor diesem Spiel: [(Teamname, alarm), …]."""
+        lg = self.league_of(game)
         if not lg:
             return []
-        return streak_lines(lg, game.home_team_id, game.away_team_id, self.team_names, self._season)
+        teams = {t["team_id"]: t for t in lg["teams"]}
+        return [(self.team_names.get(tid, "?"), teams[tid]["alarm"]) for tid in (game.home_team_id, game.away_team_id)
+                if tid in teams and teams[tid].get("alarm")]
 
     def forecast(self, game: Game, markets: set[str]) -> str | None:
         f = self.features.get(game.id) or {}
@@ -198,6 +215,27 @@ class Context:
 
 
 OU_WORD = {"O": "Over", "U": "Under", "P": "Push"}
+
+
+def alarm_text(a: dict | None, short: bool = False) -> str:
+    """„ 🚨 über Rekord 5“ / „ ⚠️ über Median 3“ (short) bzw. ausführlich mit Serie."""
+    if not a:
+        return ""
+    ref = _num(a["ref"]) if isinstance(a["ref"], float) and a["ref"] % 1 else str(int(a["ref"]))
+    tag = f"🚨 über Rekord {ref}" if a["level"] == "record" else f"⚠️ über Median {ref}"
+    return f" {tag}" if short else f"{a['length']}× {OU_WORD[a['kind']]} in Folge – {tag}"
+
+
+def alarm_message(items: list[tuple[Game, list[tuple[str, dict]]]], day: datetime) -> str:
+    lines = [f"🔔 <b>Serien-Alarm heute</b> · {WEEKDAY[day.weekday()]} {day:%d.%m.}",
+             "<i>Laufende Over/Under-Serie länger als üblich (⚠️ Median) oder als je zuvor (🚨 Rekord)</i>", ""]
+    for game, alarms in sorted(items, key=lambda x: x[0].start_moscow):
+        lines.append(f"{kickoff_swiss(game):%H:%M} <b>{html.escape(game.home_team.name)} – {html.escape(game.away_team.name)}</b>"
+                     f" · {html.escape(_league(game))}")
+        for team, a in alarms:
+            lines.append(f"   {html.escape(team)}: {alarm_text(a)}")
+        lines.append(f"   🔗 {_link(game)}")
+    return "\n".join(lines)
 OU_BOX = {"O": "🟩", "U": "🟧", "P": "⬜"}
 
 
@@ -207,7 +245,7 @@ def streak_lines(lg: dict, home_id: int, away_id: int, team_names: dict[int, str
         c = r["current"]
         cur = f"<b>{c['length']}× {OU_WORD[c['kind']]}</b> in Folge" if c.get("kind") else "keine Serie"
         last = r["last"][-10:]
-        bits = [cur, f"letzte 10: {last.count('O')}/{len(last)} Over"]
+        bits = [cur + alarm_text(r.get("alarm"), short=True), f"letzte 10: {last.count('O')}/{len(last)} Over"]
         sc = (r.get("seasons") or {}).get(season) if season else None
         if sc and sc.get("over_pct") is not None:
             bits.append(f"{season}: {round(sc['over_pct'] * 100)} % Over")
@@ -305,8 +343,6 @@ def notify(session: Session, now_utc: datetime | None = None, sender=None) -> di
     rows = session.execute(select(StrategyPick, Strategy, Game).join(Strategy, StrategyPick.strategy_id == Strategy.id)
                            .join(Game, StrategyPick.game_id == Game.id)
                            .where(Game.start_moscow > now_msk - timedelta(days=3))).unique().all()
-    if not rows:
-        return {"picks": 0, "daily": 0, "results": 0}
     ctx = Context(session)
     by_game: dict[int, list] = defaultdict(list)
     games: dict[int, Game] = {}
@@ -333,6 +369,19 @@ def notify(session: Session, now_utc: datetime | None = None, sender=None) -> di
             sender(daily_message(today, local))
             sent["daily"] = 1
         _mark(session, day_key)  # auch ohne Tipps: der Tag ist erledigt
+    # 2b. Serien-Alarm am Morgen: Spiele heute, bei denen ein Team über Median/Rekord seiner Serien liegt
+    alarm_key = f"alarm:{local:%Y-%m-%d}"
+    if ALARMS and local.hour >= DAILY_HOUR and not _sent(session, alarm_key):
+        items = []
+        for g in ctx.upcoming():
+            if kickoff_swiss(g).date() == local.date() and g.start_moscow > now_msk:
+                found = [(t, a) for t, a in ctx.game_alarms(g) if a["level"] in ALARMS]
+                if found:
+                    items.append((g, found))
+        if items:
+            sender(alarm_message(items, local))
+            sent["alarms"] = len(items)
+        _mark(session, alarm_key)
     # 3. Ergebnisse – nur für Spiele, zu denen ein Tipp verschickt wurde
     for gid, picks in by_game.items():
         g = games[gid]

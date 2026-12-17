@@ -21,6 +21,23 @@ def outcome(game, features: dict) -> str | None:
     return "O" if total > line else ("U" if total < line else "P")
 
 
+def alarm(kind: str | None, length: int, history: dict[str, list[int]]) -> dict | None:
+    """Alarm für die laufende Serie, gemessen an den abgeschlossenen Serien derselben Art:
+    „record“ = länger als die bisher längste, „median“ = länger als der Median der Serien ab 2 in Folge."""
+    if kind not in ("O", "U") or length < MIN_RUN:
+        return None
+    past = history.get(kind) or []
+    real = [n for n in past if n >= MIN_RUN]
+    if not real:
+        return None
+    prev_max, med = max(past), median(real)
+    if length > prev_max:
+        return {"level": "record", "kind": kind, "length": length, "ref": prev_max, "median": med}
+    if length > med:
+        return {"level": "median", "kind": kind, "length": length, "ref": med, "median": med, "record": prev_max}
+    return None
+
+
 def runs(seq: list[str]) -> dict:
     """Längste Over- und Under-Serie, die aktuelle Serie (vom letzten Spiel rückwärts) sowie Durchschnitt und Median
     der Serienlängen. Als Serie zählt erst, was mindestens 2-mal in Folge kam; ein einzelnes Over oder Under nicht.
@@ -37,9 +54,11 @@ def runs(seq: list[str]) -> dict:
             cur_kind, cur_len = x, 1
         if x in longest:
             longest[x] = max(longest[x], cur_len)
+    history = {k: list(v) for k, v in blocks.items()}  # nur abgeschlossene Serien – Maßstab für den Alarm
     if cur_kind in blocks:
         blocks[cur_kind].append(cur_len)  # die laufende Serie zählt mit
     out = {"longest_over": longest["O"], "longest_under": longest["U"], "current": {"kind": cur_kind, "length": cur_len}}
+    out["alarm"] = alarm(cur_kind, cur_len, history)
     for k, name in (("O", "over"), ("U", "under")):
         real = [n for n in blocks[k] if n >= MIN_RUN]
         out[f"runs_{name}"] = len(real)
