@@ -64,7 +64,9 @@ function strategyOf(r: GridRow, market: string, markets: Record<string, string>,
 
 /** Quoten- und Linienbereich einer gespeicherten Strategie, gelesen aus Bedingungen wie „home >= 1.31“, „over <= 54.5“. */
 type Bounds = { lo: number; hi: number };
-type SavedRange = { s: Strategy; odds: Record<string, Bounds>; line: Bounds | null; extra: number };
+type SavedRange = { s: Strategy; odds: Record<string, Bounds>; line: Bounds | null; extra: number; sex?: string; stage?: Stage };
+const SEX_RE = /^\s*sex\s*==\s*['"](men|women)['"]\s*$/;
+const STAGE_RE = /^\s*tour\s*(<|==)\s*40\s*$/;
 const RANGE_RE = /^\s*(home|away|Draw|over)\s*(>=|<=|>|<)\s*(-?\d+(?:[.,]\d+)?)\s*$/;
 const BASIC_RE = /^\s*(sex|league|tour|home_games|away_games)\b/;
 const SIDE_KEY: Record<string, string> = { home: "home", away: "away", Draw: "draw", over: "over" };
@@ -73,22 +75,29 @@ const ruleText = (r: Strategy["rules"][number]) => r.formula ?? `${r.feature} ${
 function savedRange(s: Strategy): SavedRange {
   const b: Record<string, Bounds> = {};
   let extra = 0;
+  let sex: string | undefined, stage: Stage | undefined;
   for (const r of s.rules) {
     const f = ruleText(r);
     const m = f.match(RANGE_RE);
-    if (m) {
+    const sx = f.match(SEX_RE), st = f.match(STAGE_RE);
+    if (sx) sex = sx[1];
+    else if (st) stage = st[1] === "<" ? "league" : "knockout";
+    else if (m) {
       const k = SIDE_KEY[m[1]], v = Number(m[3].replace(",", "."));
       b[k] ??= { lo: -Infinity, hi: Infinity };
       if (m[2].startsWith(">")) b[k].lo = Math.max(b[k].lo, v); else b[k].hi = Math.min(b[k].hi, v);
     } else if (!BASIC_RE.test(f)) extra++;
   }
   const { over, ...odds } = b;
-  return { s, odds, line: over ?? null, extra };
+  return { s, odds, line: over ?? null, extra, sex, stage };
 }
 
 const near = (a: number, b: number) => Math.abs(a - b) < 0.011;
-/** Gespeicherte Strategien im selben Markt, deren Quotenbereich (gleiche Seite) und Over-Linie diese Kombination treffen. */
-function existingFor(r: GridRow, market: string, list: SavedRange[]): { exact: SavedRange[]; overlap: SavedRange[] } {
+/** Gespeicherte Strategien im selben Markt, deren Quotenbereich (gleiche Seite) und Over-Linie diese Kombination treffen.
+ *  Ist oben ein Geschlecht bzw. eine Spielart gewählt, zählen Strategien nur für das andere Geschlecht / die andere Spielart nicht;
+ *  ✓ nur, wenn auch diese gleich sind (ohne Bedingung = gilt für alle = Überschneidung). */
+function existingFor(r: GridRow, market: string, list: SavedRange[], o?: Origin): { exact: SavedRange[]; overlap: SavedRange[] } {
+  const gender = o?.gender ?? "all", stage = o?.stage ?? "all";
   const exact: SavedRange[] = [], overlap: SavedRange[] = [];
   for (const x of list) {
     if (x.s.market !== market) continue;
@@ -96,9 +105,12 @@ function existingFor(r: GridRow, market: string, list: SavedRange[]): { exact: S
     if (!o || o.lo > r.odds_high || o.hi < r.odds_low) continue;
     const rowLine = r.line_low === null || r.line_high === null ? null : { lo: r.line_low, hi: r.line_high };
     if (rowLine && x.line && (x.line.lo > rowLine.hi || x.line.hi < rowLine.lo)) continue;
+    if (gender !== "all" && x.sex && x.sex !== gender) continue;
+    if (stage !== "all" && x.stage && x.stage !== stage) continue;
+    const sameGroup = (gender === "all" || x.sex === gender) && (stage === "all" || x.stage === stage);
     const sameOdds = near(o.lo, r.odds_low) && near(o.hi, r.odds_high);
     const sameLine = rowLine ? !!x.line && near(x.line.lo, rowLine.lo) && near(x.line.hi, rowLine.hi) : !x.line;
-    (sameOdds && sameLine ? exact : overlap).push(x);
+    (sameOdds && sameLine && sameGroup ? exact : overlap).push(x);
   }
   const order = (a: SavedRange, b: SavedRange) => Number(!!a.s.archived) - Number(!!b.s.archived) || (b.s.id ?? 0) - (a.s.id ?? 0);
   return { exact: exact.sort(order), overlap: overlap.sort(order) };
@@ -368,7 +380,7 @@ export default function AutoStrategiesPage() {
   // Gespeicherte Strategien, um Bereiche zu markieren, die es schon gibt
   const stored = useLoad(() => api.strategies(), [JSON.stringify(saved)]);
   const ranges = useMemo(() => (stored.data ?? []).map(savedRange), [stored.data]);
-  const foundFor = (r: GridRow) => existingFor(r, data!.market, ranges);
+  const foundFor = (r: GridRow) => existingFor(r, data!.market, ranges, query?.origin);
 
   const toggle = <T,>(list: T[], x: T) => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x]);
   const odds = parseRanges(oddsText);
@@ -523,7 +535,7 @@ export default function AutoStrategiesPage() {
                 {th("bets", "Wetten")}{th("hit_rate", "Trefferquote")}{th("avg_odds", "Ø Quote", "durchschnittliche Quote des gesetzten Marktes")}
                 {th("profit", "Profit")}{th("roi", "Rendite")}
                 {data.test_season && <th className="num">Prüf-Saison</th>}
-                <th title="Gibt es dafür schon eine gespeicherte Strategie? ✓ = gleicher Quoten- und Linienbereich, ≈ = überschneidet sich">Vorhanden</th>
+                <th title="Gibt es dafür schon eine gespeicherte Strategie? ✓ = gleicher Quoten- und Linienbereich (und gleiches Geschlecht / gleiche Spielart, falls oben gewählt), ≈ = überschneidet sich. Strategien nur für das andere Geschlecht oder die andere Spielart zählen nicht.">Vorhanden</th>
                 <th>Ampel</th><th></th>
               </tr>
             </thead>
