@@ -119,3 +119,11 @@ def test_morning_alarm_once(db, monkeypatch):
 def test_alarm_text():
     assert telegram.alarm_text({"level": "median", "kind": "U", "length": 4, "ref": 2.5, "median": 2.5}, short=True) == " ⚠️ über Median 2,5"
     assert telegram.alarm_text(None) == ""
+
+
+def test_bahigo_search_term():
+    assert telegram.bahigo_term("Din. Bucuresti", "Suceava") == "Suceava"
+    assert telegram.bahigo_term("Пермские медведи", "КАУСТИК") == "Permskie"
+    assert telegram.translit("Чеховские медведи") == "Chekhovskie medvedi"
+    assert telegram.bahigo_term("HC Dinamo Bucuresti", "CSM Constanta") == "Constanta"
+    assert telegram.bahigo_term("HSC 2000 Coburg", "Dessau-Roßlauer HV 06") == "Rosslauer"

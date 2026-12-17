@@ -139,7 +139,47 @@ def _bet_text(market: str, line: float | None, odds: float | None) -> str:
 
 
 def _link(game: Game) -> str:
-    return f'<a href="{APP_URL}/spiele/{game.id}">Spiel öffnen</a>'
+    return f'<a href="{APP_URL}/spiele/{game.id}">Spiel öffnen</a> · <a href="{bahigo_url(game)}">Bahigo</a>'
+
+
+# ---------- Bahigo ----------
+# Die Spiel-Seiten von Bahigo haben interne Kennungen, die nur über ihre (geschützte) Schnittstelle zu bekommen sind.
+# Darum verlinken wir die Bahigo-Suche mit dem markantesten Wort der Teamnamen – sie zeigt genau dieses Spiel.
+BAHIGO_URL = os.getenv("BAHIGO_URL", "https://m.bahigo69.com").rstrip("/")
+_CYR = dict(zip("абвгдеёжзийклмнопрстуфхцчшщъыьэюя",
+                ["a", "b", "v", "g", "d", "e", "e", "zh", "z", "i", "y", "k", "l", "m", "n", "o", "p", "r", "s", "t", "u", "f",
+                 "kh", "ts", "ch", "sh", "shch", "", "y", "", "e", "yu", "ya"]))
+_STOP = {"hc", "hk", "rk", "cs", "csm", "scm", "csu", "acs", "cssm", "hsg", "tsv", "sg", "sc", "vfl", "thw", "tus", "fc", "club",
+         "handball", "handbal", "team", "women", "men", "ii", "u21", "bucuresti", "din", "dinamo", "steaua", "university",
+         "universitatea", "cupa", "moskva", "moscow"}
+
+
+def translit(text: str) -> str:
+    out = []
+    for ch in text:
+        low = ch.lower()
+        if low in _CYR:
+            t = _CYR[low]
+            out.append(t.capitalize() if ch != low and t else t)
+        else:
+            out.append("ss" if ch == "ß" else ch)
+    return "".join(out)
+
+
+def bahigo_term(home: str, away: str) -> str:
+    """Markantestes Wort beider Teams (längstes, ohne Kürzel wie HC/CSM und häufige Städte), bei Gleichstand das Heimteam."""
+    import re
+    best = ""
+    for name in (home, away):
+        for w in re.findall(r"[A-Za-zÀ-ÿĂăÂâÎîȘșȚțŞşŢţČčĆćŠšŽžĐđ]+", translit(name)):
+            if len(w) >= 4 and w.lower() not in _STOP and len(w) > len(best):
+                best = w
+    return best or translit(home).split()[0]
+
+
+def bahigo_url(game: Game) -> str:
+    from urllib.parse import quote
+    return f"{BAHIGO_URL}/#de/sports/search/{quote(bahigo_term(game.home_team.name, game.away_team.name))}"
 
 
 class Context:
@@ -292,7 +332,7 @@ def daily_message(items: list[tuple[Game, list[tuple[StrategyPick, Strategy]]]],
         bets = ", ".join(sorted({_bet_text(p.market, p.line, p.odds) for p, _ in picks}))
         ids = ", ".join(f"#{s.id}" for _, s in sorted(picks, key=lambda x: x[1].id))
         lines.append(f"{kickoff_swiss(game):%H:%M} <b>{html.escape(game.home_team.name)} – {html.escape(game.away_team.name)}</b>")
-        lines.append(f"   {bets} · {ids}")
+        lines.append(f'   {bets} · {ids} · <a href="{bahigo_url(game)}">Bahigo</a>')
     lines += ["", f'🔗 <a href="{APP_URL}/">Prognosen öffnen</a>']
     return "\n".join(lines)
 
