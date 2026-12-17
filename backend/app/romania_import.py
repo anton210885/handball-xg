@@ -312,6 +312,8 @@ def backfill_lineups(session: Session, client=None, reserve: int = 5, limit: int
     from .unified_import import import_lineups
 
     cache = DATA_DIR / "handballapi"
+    # Ohne den Ordner wäre jede Antwort nach der (bezahlten) Abfrage verloren
+    cache.mkdir(parents=True, exist_ok=True)
     # Letzter bekannter Rest des Kontingents in diesem Monat – sonst kostet jeder Lauf eine Abfrage, nur um ihn zu erfahren
     month = datetime.utcnow().strftime("%Y-%m")
     known = session.get(ApiUsage, ("handballapi_remaining", month))

@@ -124,8 +124,7 @@ def test_handballapi_results_fill_only_missing_games():
 def test_lineups_are_backfilled_newest_first_and_keep_a_reserve(tmp_path, monkeypatch):
     from app import config
     from app.models import AggregateStat, ApiUsage
-    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
-    (tmp_path / "handballapi").mkdir()
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)  # Ordner data/handballapi fehlt noch – wird angelegt
     engine = create_engine("sqlite://")
     Base.metadata.create_all(engine)
 
