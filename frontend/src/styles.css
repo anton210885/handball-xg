@@ -342,3 +342,15 @@ button.tag-btn:hover { filter: brightness(0.95); text-decoration: underline; }
 .existing li { margin: 2px 0; }
 button.link-btn { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-align: left; }
 button.link-btn:hover { text-decoration: underline; }
+
+/* Over/Under-Serien */
+.streak-table td, .streak-table th { vertical-align: top; }
+.streak-teams { font-size: 13px; }
+.ou-dot { display: inline-block; width: 16px; height: 16px; line-height: 16px; margin-right: 2px; border-radius: 3px;
+  font-size: 10px; font-weight: 600; text-align: center; color: #fff; }
+.ou-dot.ou-O, .ou-badge.ou-O { background: #2f7d4f; }
+.ou-dot.ou-U, .ou-badge.ou-U { background: #c26a1b; }
+.ou-dot.ou-P, .ou-badge.ou-P { background: #8a8f98; }
+.ou-badge { display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 12px; font-weight: 600; color: #fff; }
+td.ou-lean-O { color: #2f7d4f; font-weight: 600; }
+td.ou-lean-U { color: #c26a1b; font-weight: 600; }

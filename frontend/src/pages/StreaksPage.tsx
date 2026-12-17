@@ -1,0 +1,180 @@
+import { Fragment, useMemo } from "react";
+import { api, OU, StreakCounts, StreakLeague, StreakRuns } from "../api";
+import { fmt, pct } from "../labels";
+import { useLoad } from "../useLoad";
+import { usePersistentState } from "../usePersistentState";
+
+type Sort = "league" | "current" | "over" | "under";
+const KIND: Record<OU, string> = { O: "Over", U: "Under", P: "Push" };
+
+/** Over-Anteil einer Saison: Prozent groß, darunter Over/Under und Spiele. */
+function SeasonCell({ c }: { c?: StreakCounts }) {
+  if (!c || !c.games) return <td className="num muted">–</td>;
+  const lean = c.over_pct === null ? "" : c.over_pct >= 0.55 ? "ou-lean-O" : c.over_pct <= 0.45 ? "ou-lean-U" : "";
+  return (
+    <td className={`num ${lean}`} title={`${c.over} Over, ${c.under} Under${c.push ? `, ${c.push} Push` : ""} · Ø ${fmt(c.avg_total, 1)} Tore bei Ø Linie ${fmt(c.avg_line, 1)}`}>
+      {pct(c.over_pct)}
+      <div className="tiny muted">{c.over}–{c.under}{c.push ? `–${c.push}` : ""} · {c.games} Sp.</div>
+    </td>
+  );
+}
+
+function Current({ r }: { r: StreakRuns }) {
+  const { kind, length } = r.current;
+  if (!kind) return <td>–</td>;
+  return (
+    <td style={{ whiteSpace: "nowrap" }}>
+      <span className={`ou-badge ou-${kind}`}>{length}× {KIND[kind]}</span>
+      {kind !== "P" && length >= Math.max(3, (kind === "O" ? r.longest_over : r.longest_under)) && (
+        <span className="tiny muted" title="So lang wie die längste Serie bisher"> Rekord</span>
+      )}
+    </td>
+  );
+}
+
+/** Letzte Spiele als Kästchen, ältestes links, neuestes rechts. */
+function Last({ seq }: { seq: string }) {
+  return (
+    <td style={{ whiteSpace: "nowrap" }} title="Letzte Spiele, neuestes rechts (O = Over, U = Under, P = genau die Linie)">
+      {[...seq].map((x, i) => <span key={i} className={`ou-dot ou-${x}`}>{x}</span>)}
+    </td>
+  );
+}
+
+function RunCells({ r, seasons }: { r: StreakRuns; seasons: string[] }) {
+  return (
+    <>
+      {seasons.map((s) => <SeasonCell key={s} c={r.seasons[s]} />)}
+      <SeasonCell c={r.total} />
+      <td className="num">{r.longest_over || "–"}</td>
+      <td className="num">{r.longest_under || "–"}</td>
+      <Current r={r} />
+      <Last seq={r.last} />
+    </>
+  );
+}
+
+const sortRuns = <T extends StreakRuns>(list: T[], sort: Sort, name: (x: T) => string) => {
+  const cur = (x: T, k: OU) => (x.current.kind === k ? x.current.length : 0);
+  return [...list].sort((a, b) =>
+    sort === "current" ? b.current.length - a.current.length || name(a).localeCompare(name(b))
+      : sort === "over" ? cur(b, "O") - cur(a, "O") || (b.total.over_pct ?? 0) - (a.total.over_pct ?? 0)
+        : sort === "under" ? cur(b, "U") - cur(a, "U") || (a.total.over_pct ?? 1) - (b.total.over_pct ?? 1)
+          : name(a).localeCompare(name(b)));
+};
+
+function Teams({ league, seasons, sort }: { league: StreakLeague; seasons: string[]; sort: Sort }) {
+  const teams = sortRuns(league.teams, sort === "league" ? "current" : sort, (t) => t.team);
+  return (
+    <div className="table-wrap">
+      <table className="streak-table streak-teams">
+        <thead>
+          <tr>
+            <th>Team</th>
+            {seasons.map((s) => <th key={s} className="num">Over {s}</th>)}
+            <th className="num">Over gesamt</th><th className="num">längste Over</th><th className="num">längste Under</th>
+            <th>aktuell</th><th>letzte Spiele</th>
+          </tr>
+        </thead>
+        <tbody>
+          {teams.map((t) => (
+            <tr key={t.team_id}>
+              <td>{t.team}<div className="tiny muted">letztes Spiel {new Date(t.last_game).toLocaleDateString("de-CH")}</div></td>
+              <RunCells r={t} seasons={seasons} />
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export default function StreaksPage() {
+  const [excludeErrors, setExcludeErrors] = usePersistentState("streaks.excludeErrors", true);
+  const [gender, setGender] = usePersistentState("streaks.gender", "all");
+  const [search, setSearch] = usePersistentState("streaks.search", "");
+  const [sort, setSort] = usePersistentState<Sort>("streaks.sort", "league");
+  const [open, setOpen] = usePersistentState<string[]>("streaks.open", []);
+  const d = useLoad(() => api.streaks(excludeErrors), [excludeErrors]);
+
+  const seasons = useMemo(() => (d.data?.seasons ?? []).slice(-3), [d.data]);
+  const leagues = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = (d.data?.leagues ?? []).filter((l) => (gender === "all" || l.gender === gender) && (!q || l.league.toLowerCase().includes(q)));
+    return sortRuns(list, sort, (l) => `${l.league} ${l.gender_label}`);
+  }, [d.data, gender, search, sort]);
+  const id = (l: StreakLeague) => `${l.league}|${l.gender}`;
+  const toggle = (k: string) => setOpen(open.includes(k) ? open.filter((x) => x !== k) : [...open, k]);
+  const cols = 7 + seasons.length;
+
+  return (
+    <div>
+      <h1>Over/Under-Serien</h1>
+      <div className="panel">
+        <div className="small muted" style={{ marginBottom: 8 }}>
+          Jedes beendete Spiel mit Over-Linie des Buchmachers: <b>Over</b> = mehr Tore als die Linie, <b>Under</b> = weniger,
+          <b> Push</b> = genau die Linie (beendet eine Serie). Prozent = Over-Anteil ohne Push. Serien laufen über alle Saisons
+          in zeitlicher Reihenfolge; <b>aktuell</b> = Serie bis zum letzten gespielten Spiel. Ab 55 % Over grün markiert, ab 55 % Under orange.
+        </div>
+        <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>
+          <div className="seg">
+            {([["all", "Alle"], ["men", "Männer"], ["women", "Frauen"]] as const).map(([k, label]) => (
+              <button key={k} className={gender === k ? "" : "secondary"} onClick={() => setGender(k)}>{label}</button>
+            ))}
+          </div>
+          <input placeholder="Liga suchen …" value={search} onChange={(e) => setSearch(e.target.value)} style={{ width: 180 }} />
+          <label>Sortieren <select value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
+            <option value="league">nach Liga</option>
+            <option value="current">längste aktuelle Serie</option>
+            <option value="over">aktuelle Over-Serie</option>
+            <option value="under">aktuelle Under-Serie</option>
+          </select></label>
+          <label className="small"><input type="checkbox" checked={excludeErrors} onChange={(e) => setExcludeErrors(e.target.checked)} /> Spiele mit Datenfehlern weglassen</label>
+          {open.length > 0 && <button className="secondary" onClick={() => setOpen([])}>alle Teams zuklappen</button>}
+        </div>
+      </div>
+
+      <div className="panel">
+        {d.error && <div className="error">{d.error}</div>}
+        {!d.data && !d.error && <div className="muted">Lade Serien … (nach einem Neustart des Servers kann das eine Minute dauern)</div>}
+        {d.data && (
+          <div className="table-wrap">
+            <table className="streak-table">
+              <thead>
+                <tr>
+                  <th>Liga</th>
+                  {seasons.map((s) => <th key={s} className="num">Over {s}</th>)}
+                  <th className="num">Over gesamt</th>
+                  <th className="num" title="Längste Serie von Over-Spielen in Folge">längste Over</th>
+                  <th className="num" title="Längste Serie von Under-Spielen in Folge">längste Under</th>
+                  <th>aktuell</th><th>letzte 10 Spiele</th>
+                </tr>
+              </thead>
+              <tbody>
+                {leagues.map((l) => {
+                  const k = id(l), isOpen = open.includes(k);
+                  return (
+                    <Fragment key={k}>
+                      <tr className={isOpen ? "selected" : ""}>
+                        <td style={{ whiteSpace: "nowrap" }}>
+                          <button className="link-btn" onClick={() => toggle(k)} title="Teams dieser Liga zeigen">{isOpen ? "▾" : "▸"} {l.league}</button>{" "}
+                          <span className="tag">{l.gender_label}</span>
+                          <div className="tiny muted">{l.teams.length} Teams · letztes Spiel {new Date(l.last_game).toLocaleDateString("de-CH")}</div>
+                        </td>
+                        <RunCells r={l} seasons={seasons} />
+                      </tr>
+                      {isOpen && (
+                        <tr className="grid-detail-row"><td colSpan={cols}><Teams league={l} seasons={seasons} sort={sort} /></td></tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
+                {!leagues.length && <tr><td colSpan={cols} className="muted">Keine Liga gefunden.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

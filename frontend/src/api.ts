@@ -369,6 +369,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ strategy, competition_ids, exclude_errors: excludeErrors, line_ranges: lineRanges, odds_ranges: oddsRanges, hdp_ranges: hdpRanges }),
     }),
+  streaks: (excludeErrors = true) => request<StreakResult>(`/streaks${q({ exclude_errors: excludeErrors ? "true" : "false" })}`),
   strategyGrid: (body: GridIn) => request<GridResult>("/strategies/grid", { method: "POST", body: JSON.stringify(body) }),
   strategyGridDetail: (body: GridDetailIn) => request<GridDetail>("/strategies/grid/detail", { method: "POST", body: JSON.stringify(body) }),
   strategyThresholds: (strategy: Strategy, competition_ids: number[], excludeErrors: boolean, testSeason: string | null, minBets: number, focus: string[] = []) =>
@@ -449,3 +450,11 @@ export type VerifyGameMetrics = {
   groups: { key: string; label: string; phase: string; metrics: VerifyMetric[] }[];
   in_game: { home: InGameSide; away: InGameSide; shots_imported: boolean } | null;
 };
+
+export type OU = "O" | "U" | "P";
+export type StreakCounts = { games: number; over: number; under: number; push: number; over_pct: number | null; avg_total: number | null; avg_line: number | null };
+export type StreakRuns = { longest_over: number; longest_under: number; current: { kind: OU | null; length: number }; last: string; last_game: string;
+  total: StreakCounts; seasons: Record<string, StreakCounts> };
+export type StreakTeam = StreakRuns & { team_id: number; team: string };
+export type StreakLeague = StreakRuns & { league: string; gender: string; gender_label: string; teams: StreakTeam[] };
+export type StreakResult = { seasons: string[]; leagues: StreakLeague[] };

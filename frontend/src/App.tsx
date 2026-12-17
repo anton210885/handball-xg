@@ -9,6 +9,7 @@ import XgPage from "./pages/XgPage";
 import LinesPage from "./pages/LinesPage";
 import StrategiesPage from "./pages/StrategiesPage";
 import AutoStrategiesPage from "./pages/AutoStrategiesPage";
+import StreaksPage from "./pages/StreaksPage";
 import GoalCorrelationPage from "./pages/GoalCorrelationPage";
 import AnalysisPage from "./pages/AnalysisPage";
 import PredictionsPage from "./pages/PredictionsPage";
@@ -81,6 +82,7 @@ export default function App() {
     ["/", "Prognosen"],
     ["/spiele", "Spiele"],
     ["/linien", "Linien & Quoten"],
+    ["/serien", "Over/Under-Serien"],
     ["/strategien", "Strategien"],
     ["/auto-strategien", "Auto-Strategien"],
     ["/verifikator", "Verifikator"],
@@ -156,6 +158,7 @@ export default function App() {
             <Route path="/linien" element={<LinesPage />} />
             <Route path="/strategien" element={<StrategiesPage />} />
             <Route path="/auto-strategien" element={<AutoStrategiesPage />} />
+            <Route path="/serien" element={<StreaksPage />} />
             <Route path="/verifikator" element={<VerifyPage />} />
             <Route path="/analyse" element={<AnalysisPage />} />
             <Route path="/korrelation" element={<GoalCorrelationPage />} />

@@ -856,6 +856,18 @@ def strategies_rate(body: StrategyRateIn, session: Session = Depends(get_session
     return {"seasons": seasons, "test_season": test_season, "games": len(rows), "strategies": out}
 
 
+@app.get("/api/streaks")
+def over_under_streaks(exclude_errors: bool = True, session: Session = Depends(get_session)):
+    """Over/Under gegen die Buchmacher-Linie je Liga und Team: Anteil je Saison, längste und aktuelle Serie."""
+    from . import data_checks, streaks
+    rows = feat.cached_all_game_features(session)
+    if exclude_errors:
+        bad = data_checks.error_game_ids(session)
+        rows = [r for r in rows if r["game"].id not in bad]
+    names = {t.id: t.name for t in session.scalars(select(Team))}
+    return _round_all(streaks.league_streaks(rows, names), 4)
+
+
 @app.get("/api/strategies")
 def list_strategies(session: Session = Depends(get_session)):
     return [{"id": s.id, "name": s.name, "market": s.market, "rules": s.rules, "min_games": s.min_games, "notes": s.notes,
