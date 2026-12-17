@@ -856,6 +856,46 @@ def strategies_rate(body: StrategyRateIn, session: Session = Depends(get_session
     return {"seasons": seasons, "test_season": test_season, "games": len(rows), "strategies": out}
 
 
+@app.get("/api/telegram")
+def telegram_status(session: Session = Depends(get_session)):
+    from . import telegram
+    return telegram.status(session)
+
+
+@app.post("/api/telegram/connect")
+def telegram_connect(session: Session = Depends(get_session)):
+    """Chat-ID aus der letzten Nachricht an den Bot übernehmen und eine Bestätigung schicken."""
+    from . import telegram
+    try:
+        return telegram.connect(session)
+    except Exception as ex:
+        raise HTTPException(400, str(ex))
+
+
+@app.post("/api/telegram/test")
+def telegram_test(session: Session = Depends(get_session)):
+    """Beispiel: der nächste anstehende Tipp (oder ein kurzer Text) – wird nicht als verschickt vermerkt."""
+    from . import telegram
+    if not telegram.configured(session):
+        raise HTTPException(400, "Telegram ist noch nicht eingerichtet")
+    try:
+        sample = telegram.sample_message(session)
+        telegram.send(session, sample or "🧪 Testnachricht von Handball xG – im Moment gibt es keinen anstehenden Tipp.")
+    except Exception as ex:
+        raise HTTPException(400, str(ex))
+    return {"ok": True}
+
+
+@app.post("/api/telegram/run")
+def telegram_run(session: Session = Depends(get_session)):
+    """Jetzt prüfen und verschicken (läuft sonst nach jedem Verifikator-Lauf)."""
+    from . import telegram
+    try:
+        return telegram.notify(session)
+    except Exception as ex:
+        raise HTTPException(400, str(ex))
+
+
 @app.get("/api/streaks")
 def over_under_streaks(exclude_errors: bool = True, session: Session = Depends(get_session)):
     """Over/Under gegen die Buchmacher-Linie je Liga und Team: Anteil je Saison, längste und aktuelle Serie."""

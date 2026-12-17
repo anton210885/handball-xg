@@ -1,0 +1,366 @@
+"""Telegram-Benachrichtigungen zu den Tipps des Verifikators.
+
+- Neuer Tipp: eine Nachricht je Spiel, sobald eine (grüne) Strategie darauf passt
+- Übersicht am Morgen (Schweizer Zeit) mit allen Tipps des Tages
+- Ergebnis nach dem Spiel: gewonnen/verloren und Profit je Tipp
+
+Einrichtung: Bot bei @BotFather anlegen, Token als TELEGRAM_BOT_TOKEN in die .env, dem Bot einmal schreiben,
+dann in der App „Telegram verbinden“ – die Chat-ID wird aus der letzten Nachricht an den Bot übernommen.
+Jede Nachricht wird nur einmal geschickt (Tabelle notifications)."""
+from __future__ import annotations
+
+import html
+import logging
+import os
+from collections import defaultdict
+from datetime import datetime, timedelta
+
+import httpx
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .models import AppSetting, Game, Notification, Strategy, StrategyPick
+
+log = logging.getLogger(__name__)
+
+APP_URL = os.getenv("APP_URL", "https://141-144-248-91.sslip.io").rstrip("/")
+DAILY_HOUR = int(os.getenv("TELEGRAM_DAILY_HOUR", "8"))  # Schweizer Zeit
+# Nur Tipps von Strategien mit dieser Ampel (Komma-Liste; „all“ = jede aktive Strategie)
+LIGHTS = {x.strip() for x in os.getenv("TELEGRAM_LIGHTS", "green,yellow").split(",") if x.strip()}
+CHAT_KEY = "telegram_chat_id"
+MARKET = {"over": "Over", "under": "Under", "home": "Heimsieg", "draw": "Unentschieden", "away": "Auswärtssieg",
+          "hdp_home": "Handicap Heim", "hdp_away": "Handicap Gast"}
+LIGHT = {"green": "🟢", "yellow": "🟡", "red": "🔴", "grey": "⚪"}
+COUNTRY = {"Romania": "Rumänien", "Croatia": "Kroatien", "Germany": "Deutschland", "Russia": "Russland", "Korea": "Korea",
+           "International": "International"}
+GENDER = {"men": "Männer", "women": "Frauen"}
+WEEKDAY = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
+STATUS: dict = {"last_run": None, "message": None}
+
+
+def token() -> str:
+    return os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+
+
+def chat_id(session: Session) -> str | None:
+    env = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+    if env:
+        return env
+    s = session.get(AppSetting, CHAT_KEY)
+    return s.value if s and s.value else None
+
+
+def configured(session: Session) -> bool:
+    return bool(token() and chat_id(session))
+
+
+# ---------- Zeit ----------
+
+def _last_sunday(year: int, month: int) -> datetime:
+    d = datetime(year, month + 1, 1) - timedelta(days=1) if month < 12 else datetime(year, 12, 31)
+    return d - timedelta(days=(d.weekday() + 1) % 7)
+
+
+def swiss_time(utc: datetime) -> datetime:
+    """UTC → Schweizer Zeit (MEZ/MESZ: Sommerzeit vom letzten Sonntag im März bis zum letzten Sonntag im Oktober, 01:00 UTC)."""
+    start = _last_sunday(utc.year, 3).replace(hour=1)
+    end = _last_sunday(utc.year, 10).replace(hour=1)
+    return utc + timedelta(hours=2 if start <= utc < end else 1)
+
+
+def kickoff_swiss(game: Game) -> datetime:
+    return swiss_time(game.start_moscow - timedelta(hours=3))  # Spielzeiten sind Moskauer Zeit (UTC+3)
+
+
+def _when(game: Game) -> str:
+    t = kickoff_swiss(game)
+    return f"{WEEKDAY[t.weekday()]} {t:%d.%m.} · {t:%H:%M}"
+
+
+# ---------- Telegram ----------
+
+def _api(method: str, **params) -> dict:
+    r = httpx.post(f"https://api.telegram.org/bot{token()}/{method}", json=params, timeout=20)
+    data = r.json()
+    if not data.get("ok"):
+        raise RuntimeError(data.get("description") or f"Telegram-Fehler {r.status_code}")
+    return data
+
+
+def send(session: Session, text: str) -> None:
+    _api("sendMessage", chat_id=chat_id(session), text=text, parse_mode="HTML", disable_web_page_preview=True)
+
+
+def connect(session: Session) -> dict:
+    """Chat-ID aus der letzten Nachricht an den Bot übernehmen (vorher dem Bot in Telegram etwas schreiben)."""
+    if not token():
+        raise RuntimeError("TELEGRAM_BOT_TOKEN fehlt in der .env")
+    updates = _api("getUpdates").get("result") or []
+    chats = [u["message"]["chat"] for u in updates if (u.get("message") or {}).get("chat")]
+    if not chats:
+        raise RuntimeError("Keine Nachricht an den Bot gefunden – bitte dem Bot in Telegram zuerst etwas schreiben")
+    chat = chats[-1]
+    row = session.get(AppSetting, CHAT_KEY) or AppSetting(key=CHAT_KEY, value="")
+    row.value = str(chat["id"])
+    session.add(row)
+    session.commit()
+    name = chat.get("first_name") or chat.get("title") or chat.get("username") or ""
+    send(session, "✅ <b>Handball xG</b> ist verbunden. Hier kommen ab jetzt neue Tipps, die Übersicht am Morgen und die Ergebnisse.")
+    return {"chat": name}
+
+
+def status(session: Session) -> dict:
+    return {"token": bool(token()), "chat": bool(chat_id(session)), "lights": sorted(LIGHTS), "daily_hour": DAILY_HOUR,
+            **STATUS}
+
+
+# ---------- Inhalte ----------
+
+def _num(x, digits=1) -> str:
+    return "–" if x is None else f"{x:.{digits}f}".replace(".", ",").replace("-", "−")
+
+
+def _league(game: Game) -> str:
+    c = game.competition
+    if c.league:
+        return f"{COUNTRY.get(c.country, c.country or '')} {c.league} · {GENDER.get(c.gender, c.gender)}".strip()
+    return c.name
+
+
+def _bet_text(market: str, line: float | None, odds: float | None) -> str:
+    label = MARKET.get(market, market)
+    if market in ("over", "under") and line is not None:
+        label += f" {_num(line)}"
+    elif market in ("hdp_home", "hdp_away") and line is not None:
+        label += f" {'+' if line > 0 else ''}{_num(line)}"
+    return f"{label} @ {_num(odds, 2)}" if odds else label
+
+
+def _link(game: Game) -> str:
+    return f'<a href="{APP_URL}/spiele/{game.id}">Spiel öffnen</a>'
+
+
+class Context:
+    """Ampeln, Prognosen und Serien – einmal je Lauf berechnet."""
+
+    def __init__(self, session: Session):
+        from . import data_checks, features as feat, strategies, streaks
+        from .models import Team
+        rows = feat.cached_all_game_features(session)
+        self.features = {r["game"].id: r["features"] for r in rows}
+        bad = data_checks.error_game_ids(session)
+        self.rows = [r for r in rows if r["game"].id not in bad]
+        seasons = sorted({strategies.season_of(r["game"]) for r in self.rows if r["game"].finished and r["game"].line},
+                         key=strategies.season_order)
+        self.test_season = seasons[-1] if len(seasons) > 1 else None
+        self._lights: dict[int, dict] = {}
+        self._session = session
+        self.team_names = {t.id: t.name for t in session.scalars(select(Team))}
+        self._streaks = None
+        self._streaks_mod = streaks
+
+    def light(self, s: Strategy) -> dict:
+        from . import strategies
+        if s.id not in self._lights:
+            try:
+                r = strategies.backtest(s, self.rows)
+                rated = strategies.rate(r["details"], r["stake"], self.test_season)
+                self._lights[s.id] = {"light": rated["light"], "roi": rated["total"]["roi"], "bets": rated["total"]["bets"]}
+            except Exception:
+                self._lights[s.id] = {"light": "grey", "roi": None, "bets": 0}
+        return self._lights[s.id]
+
+    def streak_block(self, game: Game) -> list[str]:
+        """Over/Under-Serien (Tore gegen die Over-Linie) für Liga, Heim- und Gastteam:
+        aktuelle Serie, letzte 10 als Kästchen, Over in den letzten 10, Over-Anteil der Saison, Rekord-Serien."""
+        if self._streaks is None:
+            res = self._streaks_mod.league_streaks(self.rows, self.team_names)
+            from .pregame import league_label
+            self._streaks = {(lg["league"], lg["gender"]): lg for lg in res["leagues"]}
+            self._season = res["seasons"][-1] if res["seasons"] else None
+            self._league_label = league_label
+        lg = self._streaks.get((self._league_label(game.competition), game.competition.gender))
+        if not lg:
+            return []
+        return streak_lines(lg, game.home_team_id, game.away_team_id, self.team_names, self._season)
+
+    def forecast(self, game: Game, markets: set[str]) -> str | None:
+        f = self.features.get(game.id) or {}
+        out = []
+        total, line = f.get("pred_total"), f.get("over_line")
+        if total is not None:
+            out.append(f"{_num(total)} Tore" + (f" ({'+' if total - line >= 0 else ''}{_num(total - line)} zur Linie {_num(line)})"
+                                                if line is not None else ""))
+        margin = f.get("pred_margin")
+        if margin is not None and markets & {"home", "away", "draw", "hdp_home", "hdp_away"}:
+            out.append(f"Tordifferenz Heim {'+' if margin >= 0 else ''}{_num(margin)}")
+        return " · ".join(out) or None
+
+
+OU_WORD = {"O": "Over", "U": "Under", "P": "Push"}
+OU_BOX = {"O": "🟩", "U": "🟧", "P": "⬜"}
+
+
+def streak_lines(lg: dict, home_id: int, away_id: int, team_names: dict[int, str], season: str | None) -> list[str]:
+    """Serien-Block der Nachricht: je Liga/Heim/Gast zwei Zeilen."""
+    def one(label: str, r: dict) -> list[str]:
+        c = r["current"]
+        cur = f"<b>{c['length']}× {OU_WORD[c['kind']]}</b> in Folge" if c.get("kind") else "keine Serie"
+        last = r["last"][-10:]
+        bits = [cur, f"letzte 10: {last.count('O')}/{len(last)} Over"]
+        sc = (r.get("seasons") or {}).get(season) if season else None
+        if sc and sc.get("over_pct") is not None:
+            bits.append(f"{season}: {round(sc['over_pct'] * 100)} % Over")
+        bits.append(f"Rekord {r['longest_over']}× O / {r['longest_under']}× U")
+        return [f"{label}: " + " · ".join(bits), "   " + "".join(OU_BOX.get(x, "") for x in last) + "  <i>(alt → neu)</i>"]
+    teams = {t["team_id"]: t for t in lg["teams"]}
+    out = ["", "🔁 <b>Serien</b> (Tore gegen Over-Linie)"]
+    out += one("Liga", lg)
+    for tag, tid in (("🏠", home_id), ("✈️", away_id)):
+        if tid in teams:
+            out += one(f"{tag} {html.escape(team_names.get(tid, '?'))}", teams[tid])
+    return out
+
+
+def _visible(ctx: Context, strategy: Strategy) -> bool:
+    return "all" in LIGHTS or ctx.light(strategy)["light"] in LIGHTS
+
+
+def pick_message(ctx: Context, game: Game, picks: list[tuple[StrategyPick, Strategy]]) -> str:
+    h, a = html.escape(game.home_team.name), html.escape(game.away_team.name)
+    lines = [f"🔔 <b>Neuer Tipp</b> · {html.escape(_league(game))}", f"<b>{h} – {a}</b>", f"🕓 {_when(game)}", ""]
+    bets = sorted({(p.market, p.line, p.odds) for p, _ in picks}, key=lambda x: str(x))
+    for market, line, odds in bets:
+        lines.append(f"🎯 <b>{_bet_text(market, line, odds)}</b>")
+    lines.append(f"📋 Strategien ({len(picks)}):")
+    for p, s in sorted(picks, key=lambda x: x[1].id):
+        lt = ctx.light(s)
+        roi = f"{'+' if (lt['roi'] or 0) >= 0 else ''}{_num((lt['roi'] or 0) * 100)} %" if lt["roi"] is not None else "–"
+        lines.append(f" • #{s.id} {html.escape(s.name)} ({LIGHT.get(lt['light'], '')} {roi}, {lt['bets']} W.)")
+    fc = ctx.forecast(game, {p.market for p, _ in picks})
+    if fc:
+        lines.append(f"📊 Prognose: {fc}")
+    lines += ctx.streak_block(game)
+    lines += ["", f"🔗 {_link(game)}"]
+    return "\n".join(lines)
+
+
+def daily_message(items: list[tuple[Game, list[tuple[StrategyPick, Strategy]]]], day: datetime) -> str:
+    lines = [f"📅 <b>Tipps heute</b> · {WEEKDAY[day.weekday()]} {day:%d.%m.} ({len(items)})", ""]
+    for game, picks in sorted(items, key=lambda x: x[0].start_moscow):
+        bets = ", ".join(sorted({_bet_text(p.market, p.line, p.odds) for p, _ in picks}))
+        ids = ", ".join(f"#{s.id}" for _, s in sorted(picks, key=lambda x: x[1].id))
+        lines.append(f"{kickoff_swiss(game):%H:%M} <b>{html.escape(game.home_team.name)} – {html.escape(game.away_team.name)}</b>")
+        lines.append(f"   {bets} · {ids}")
+    lines += ["", f'🔗 <a href="{APP_URL}/">Prognosen öffnen</a>']
+    return "\n".join(lines)
+
+
+def result_message(game: Game, picks: list[tuple[StrategyPick, Strategy]]) -> str:
+    from .verify import settle_pick
+    total = (game.home_score or 0) + (game.away_score or 0)
+    rows, profit_sum = [], 0.0
+    for market, line, odds in sorted({(p.market, p.line, p.odds) for p, _ in picks}, key=lambda x: str(x)):
+        pick = next(p for p, _ in picks if (p.market, p.line, p.odds) == (market, line, odds))
+        result, profit = settle_pick(pick, game)
+        profit_sum += profit
+        icon = {"win": "✅", "loss": "❌", "push": "↩️"}.get(result, "❔")
+        rows.append(f"{icon} {_bet_text(market, line, odds)} · {'+' if profit >= 0 else ''}{_num(profit, 2)}")
+    icons = {r.split(" ", 1)[0] for r in rows}
+    if icons == {"✅"}:
+        head = "✅ <b>Gewonnen</b>"
+    elif icons == {"❌"}:
+        head = "❌ <b>Verloren</b>"
+    elif icons == {"↩️"}:
+        head = "↩️ <b>Zurück</b>"
+    else:  # mehrere Märkte mit unterschiedlichem Ausgang
+        head = f"{'🟢' if profit_sum > 0 else '🔴' if profit_sum < 0 else '⚪'} <b>Teils gewonnen ({'+' if profit_sum >= 0 else ''}{_num(profit_sum, 2)})</b>"
+    lines = [f"{head} · {html.escape(game.home_team.name)} – {html.escape(game.away_team.name)} "
+             f"<b>{game.home_score}:{game.away_score}</b>", f"{total} Tore · {html.escape(_league(game))}", *rows, f"🔗 {_link(game)}"]
+    return "\n".join(lines)
+
+
+# ---------- Ablauf ----------
+
+def _sent(session: Session, key: str) -> bool:
+    return session.get(Notification, key) is not None
+
+
+def _mark(session: Session, key: str) -> None:
+    session.add(Notification(key=key, sent_at=datetime.utcnow()))
+    session.commit()
+
+
+def notify(session: Session, now_utc: datetime | None = None, sender=None) -> dict:
+    """Neue Tipps, Übersicht am Morgen und Ergebnisse verschicken. ``sender(text)`` ersetzt den Versand (Tests)."""
+    if sender is None:
+        if not configured(session):
+            return {"skipped": "nicht eingerichtet"}
+        sender = lambda text: send(session, text)  # noqa: E731
+    now_utc = now_utc or datetime.utcnow()
+    now_msk = now_utc + timedelta(hours=3)
+    rows = session.execute(select(StrategyPick, Strategy, Game).join(Strategy, StrategyPick.strategy_id == Strategy.id)
+                           .join(Game, StrategyPick.game_id == Game.id)
+                           .where(Game.start_moscow > now_msk - timedelta(days=3))).unique().all()
+    if not rows:
+        return {"picks": 0, "daily": 0, "results": 0}
+    ctx = Context(session)
+    by_game: dict[int, list] = defaultdict(list)
+    games: dict[int, Game] = {}
+    for pick, strat, game in rows:
+        if _visible(ctx, strat):
+            by_game[game.id].append((pick, strat))
+            games[game.id] = game
+    sent = {"picks": 0, "daily": 0, "results": 0}
+    # 1. Neue Tipps auf kommende Spiele
+    for gid, picks in by_game.items():
+        g = games[gid]
+        key = f"pick:{gid}"
+        if not g.finished and g.start_moscow > now_msk and not _sent(session, key):
+            sender(pick_message(ctx, g, picks))
+            _mark(session, key)
+            sent["picks"] += 1
+    # 2. Übersicht am Morgen (Schweizer Zeit)
+    local = swiss_time(now_utc)
+    day_key = f"daily:{local:%Y-%m-%d}"
+    if local.hour >= DAILY_HOUR and not _sent(session, day_key):
+        today = [(games[gid], picks) for gid, picks in by_game.items()
+                 if kickoff_swiss(games[gid]).date() == local.date() and not games[gid].finished]
+        if today:
+            sender(daily_message(today, local))
+            sent["daily"] = 1
+        _mark(session, day_key)  # auch ohne Tipps: der Tag ist erledigt
+    # 3. Ergebnisse – nur für Spiele, zu denen ein Tipp verschickt wurde
+    for gid, picks in by_game.items():
+        g = games[gid]
+        key = f"result:{gid}"
+        if g.finished and g.home_score is not None and _sent(session, f"pick:{gid}") and not _sent(session, key):
+            sender(result_message(g, picks))
+            _mark(session, key)
+            sent["results"] += 1
+    return sent
+
+
+def sample_message(session: Session) -> str | None:
+    """Nachricht zum nächsten anstehenden Tipp, ohne Vermerk – für den Test-Knopf."""
+    now_msk = datetime.utcnow() + timedelta(hours=3)
+    rows = session.execute(select(StrategyPick, Strategy, Game).join(Strategy, StrategyPick.strategy_id == Strategy.id)
+                           .join(Game, StrategyPick.game_id == Game.id)
+                           .where(Game.start_moscow > now_msk, Game.finished.is_(False))
+                           .order_by(Game.start_moscow)).unique().all()
+    if not rows:
+        return None
+    ctx = Context(session)
+    first = rows[0][2]
+    picks = [(p, s) for p, s, g in rows if g.id == first.id and _visible(ctx, s)] or [(p, s) for p, s, g in rows if g.id == first.id]
+    return "🧪 <i>Test – so sieht ein Tipp aus:</i>\n\n" + pick_message(ctx, first, picks)
+
+
+def run(session: Session) -> None:
+    """Nach jedem Verifikator-Lauf; Fehler landen nur im Log."""
+    try:
+        res = notify(session)
+        STATUS.update(last_run=datetime.utcnow().isoformat(), message=str(res))
+    except Exception as ex:
+        log.exception("Telegram-Benachrichtigung fehlgeschlagen")
+        STATUS.update(last_run=datetime.utcnow().isoformat(), message=f"Fehler: {ex}")

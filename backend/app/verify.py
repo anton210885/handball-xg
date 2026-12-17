@@ -343,6 +343,8 @@ def start_scheduler(session_factory, every_minutes: float = 20):
             try:
                 with session_factory() as s:
                     record_picks(s)
+                    from . import telegram
+                    telegram.run(s)  # neue Tipps, Übersicht am Morgen, Ergebnisse
             except Exception as ex:
                 log.exception("Verifikator fehlgeschlagen")
                 STATUS["message"] = f"Fehler: {ex}"

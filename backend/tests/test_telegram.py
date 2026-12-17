@@ -1,0 +1,94 @@
+from datetime import datetime
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from app import telegram
+from app.db import Base
+from app.models import Competition, Game, Strategy, StrategyPick, Team
+
+
+class FakeContext:
+    def __init__(self, session):
+        pass
+
+    def light(self, s):
+        return {"light": {1: "green", 2: "red", 3: "yellow"}[s.id], "roi": 0.081, "bets": 64}
+
+    def forecast(self, game, markets):
+        return "59,3 Tore (+0,8 zur Linie 58,5)"
+
+    def streak_block(self, game):
+        return ["🔁 Liga 4× Over"]
+
+
+@pytest.fixture
+def db(monkeypatch):
+    monkeypatch.setattr(telegram, "Context", FakeContext)
+    monkeypatch.setattr(telegram, "LIGHTS", {"green", "yellow"})
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as s:
+        s.add_all([Team(id=1, name="Vaslui"), Team(id=2, name="Minaur <Baia Mare>"),
+                   Competition(id=1, name="L", season="26/27", gender="men", country="Romania", league="Liga nationala")])
+        # Anpfiff 17.12. 18:00 Moskau = 15:00 UTC = 16:00 Schweiz
+        s.add(Game(id=10, competition_id=1, start_moscow=datetime(2026, 12, 17, 18), home_team_id=1, away_team_id=2, finished=False))
+        s.add_all([Strategy(id=1, name="OVER grün", market="over", rules=[], min_games=0),
+                   Strategy(id=2, name="OVER rot", market="over", rules=[], min_games=0),
+                   Strategy(id=3, name="OVER gelb", market="over", rules=[], min_games=0)])
+        s.add_all([StrategyPick(strategy_id=1, game_id=10, market="over", line=58.5, odds=1.85, stake=1),
+                   StrategyPick(strategy_id=2, game_id=10, market="over", line=58.5, odds=1.85, stake=1),
+                   StrategyPick(strategy_id=3, game_id=10, market="over", line=58.5, odds=1.85, stake=1)])
+        s.commit()
+        yield s
+    engine.dispose()
+
+
+def test_swiss_time_winter_and_summer():
+    assert telegram.swiss_time(datetime(2026, 12, 17, 15)).hour == 16
+    assert telegram.swiss_time(datetime(2026, 7, 1, 15)).hour == 17
+    assert telegram.swiss_time(datetime(2026, 3, 29, 0, 59)).hour == 1 and telegram.swiss_time(datetime(2026, 3, 29, 1)).hour == 3
+
+
+def test_pick_daily_and_result_once_each(db):
+    out = []
+    # 06:00 Schweiz: nur der neue Tipp, noch keine Übersicht
+    res = telegram.notify(db, datetime(2026, 12, 17, 5), sender=out.append)
+    assert res == {"picks": 1, "daily": 0, "results": 0}
+    msg = out[0]
+    assert "Vaslui – Minaur &lt;Baia Mare&gt;" in msg and "Do 17.12. · 16:00" in msg and "Over 58,5 @ 1,85" in msg
+    assert "#1 OVER grün" in msg and "#3 OVER gelb" in msg and "#2" not in msg  # grün und gelb, nicht rot
+    assert "Rumänien Liga nationala · Männer" in msg and "Liga 4× Over" in msg and "/spiele/10" in msg
+    # 08:30: Übersicht des Tages, der Tipp nicht noch einmal
+    out.clear()
+    assert telegram.notify(db, datetime(2026, 12, 17, 7, 30), sender=out.append) == {"picks": 0, "daily": 1, "results": 0}
+    assert "Tipps heute" in out[0] and "16:00" in out[0]
+    # Nach dem Spiel: Ergebnis, danach nichts mehr
+    g = db.get(Game, 10)
+    g.finished, g.home_score, g.away_score = True, 31, 29
+    db.commit()
+    out.clear()
+    assert telegram.notify(db, datetime(2026, 12, 17, 18), sender=out.append) == {"picks": 0, "daily": 0, "results": 1}
+    assert "Gewonnen" in out[0] and "31:29" in out[0] and "60 Tore" in out[0] and "+0,85" in out[0]
+    out.clear()
+    assert telegram.notify(db, datetime(2026, 12, 17, 19), sender=out.append) == {"picks": 0, "daily": 0, "results": 0}
+    assert out == []
+
+
+def test_not_configured_sends_nothing(db, monkeypatch):
+    monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
+    monkeypatch.delenv("TELEGRAM_CHAT_ID", raising=False)
+    assert telegram.notify(db, datetime(2026, 12, 17, 5)) == {"skipped": "nicht eingerichtet"}
+
+
+def test_streak_lines():
+    lg = {"current": {"kind": "O", "length": 4}, "last": "UUOOUOOOOO" + "O" * 0, "longest_over": 7, "longest_under": 3,
+          "seasons": {"26/27": {"over_pct": 0.55}},
+          "teams": [{"team_id": 1, "current": {"kind": "U", "length": 2}, "last": "OOUU", "longest_over": 2, "longest_under": 2,
+                     "seasons": {}}]}
+    out = telegram.streak_lines(lg, 1, 2, {1: "Vaslui"}, "26/27")
+    text = "\n".join(out)
+    assert "Liga: <b>4× Over</b> in Folge · letzte 10: 7/10 Over · 26/27: 55 % Over · Rekord 7× O / 3× U" in text
+    assert "🟧🟧🟩🟩🟧🟩🟩🟩🟩🟩" in text
+    assert "🏠 Vaslui: <b>2× Under</b> in Folge · letzte 10: 2/4 Over" in text and "✈️" not in text  # Gast ohne Daten

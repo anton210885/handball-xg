@@ -220,6 +220,13 @@ class Bet(Base):
     notes: Mapped[str | None] = mapped_column(String, nullable=True)
 
 
+class Notification(Base):
+    """Verschickte Benachrichtigung (z. B. „pick:123“, „daily:2026-12-17“) – damit nichts doppelt kommt."""
+    __tablename__ = "notifications"
+    key: Mapped[str] = mapped_column(String, primary_key=True)
+    sent_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
 class AppSetting(Base):
     """Einstellungen als Schlüssel/Wert (z. B. Bankroll, Kelly-Anteil)."""
     __tablename__ = "app_settings"

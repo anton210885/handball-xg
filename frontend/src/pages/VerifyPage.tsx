@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import { api, MetricDetails, VerifyRow, VerifyStats } from "../api";
 import ProfitCurve, { Sparkline } from "../components/ProfitCurve";
 import VerifyGames, { GameMetrics } from "../components/VerifyGames";
+import TelegramPanel from "../components/TelegramPanel";
 import { dateTime, fmt, pct } from "../labels";
 import { useLoad } from "../useLoad";
 
@@ -89,6 +90,8 @@ export default function VerifyPage() {
           </span>
         </div>
       </div>
+
+      <TelegramPanel />
 
       <div className="panel table-wrap">
         <div className="row" style={{ justifyContent: "space-between", marginBottom: 6 }}>
