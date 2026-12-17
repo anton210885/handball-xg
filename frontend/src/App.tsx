@@ -113,6 +113,8 @@ export default function App() {
               <b>{current || "Handball xG"}</b>
               {comp && <span className="muted">{comp.season} · {comp.name}</span>}
             </div>
+            {/* Als App vom Home-Bildschirm gestartet gibt es keine Browser-Leiste zum Neuladen */}
+            <button className="menu-btn reload-btn" aria-label="Neu laden" title="Neu laden" onClick={() => window.location.reload()}>⟳</button>
           </div>
           <div className="sidebar-body">
           <div className="brand">

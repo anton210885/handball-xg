@@ -1,4 +1,4 @@
-import { Fragment, useMemo } from "react";
+import React, { Fragment, useMemo } from "react";
 import { api, LastGame, OU, StreakCounts, StreakLeague, StreakRuns } from "../api";
 import { fmt, pct } from "../labels";
 import { useLoad } from "../useLoad";
@@ -33,22 +33,63 @@ function Current({ r }: { r: StreakRuns }) {
 }
 
 /** Letzte Spiele als Kästchen, ältestes links, neuestes rechts. */
-function Last({ seq, games }: { seq: string; games?: LastGame[] }) {
+function LastBoxes({ seq, games }: { seq: string; games?: LastGame[] }) {
   const tip = (x: string, g?: LastGame) => g
     ? `${new Date(g.date).toLocaleDateString("de-CH")} · ${g.opponent ? `${g.home ? "vs" : "@"} ${g.opponent}` : g.match} · ${g.score}\n`
       + `${g.goals} Tore bei Linie ${String(g.line).replace(".", ",")} → ${KIND[x as OU]}`
     : KIND[x as OU];
   return (
-    <td style={{ whiteSpace: "nowrap" }}>
-      <div className="ou-last">
-        {[...seq].map((x, i) => (
-          <span key={i} className="ou-col" title={tip(x, games?.[i])}>
-            <span className={`ou-dot ou-${x}`}>{x}</span>
-            {games?.[i] && <span className="ou-goals">{games[i].goals}</span>}
-          </span>
-        ))}
+    <div className="ou-last">
+      {[...seq].map((x, i) => (
+        <span key={i} className="ou-col" title={tip(x, games?.[i])}>
+          <span className={`ou-dot ou-${x}`}>{x}</span>
+          {games?.[i] && <span className="ou-goals">{games[i].goals}</span>}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function Last({ seq, games }: { seq: string; games?: LastGame[] }) {
+  return <td style={{ whiteSpace: "nowrap" }}><LastBoxes seq={seq} games={games} /></td>;
+}
+
+/** Over in den letzten n Spielen als Text, z. B. „7/10“. */
+const lastN = (seq: string, n: number) => {
+  const part = seq.slice(-n), over = [...part].filter((x) => x === "O").length, under = [...part].filter((x) => x === "U").length;
+  const share = over + under ? over / (over + under) : null;
+  return { text: part.length ? `${over}/${part.length}` : "–", lean: share === null ? "" : share >= 0.55 ? "ou-lean-O" : share <= 0.45 ? "ou-lean-U" : "" };
+};
+
+/** Handy: eine Karte statt einer breiten Tabellenzeile. */
+function StreakCard({ r, title, sub, seasons, onTitle, children }: {
+  r: StreakRuns; title: React.ReactNode; sub?: React.ReactNode; seasons: string[]; onTitle?: () => void; children?: React.ReactNode;
+}) {
+  const { kind, length } = r.current;
+  const chip = (label: string, value: string, lean = "", tip?: string) => (
+    <span className={`sc-chip ${lean}`} title={tip}><span className="muted">{label}</span> <b>{value}</b></span>
+  );
+  const pctLean = (c?: StreakCounts) => (!c || c.over_pct === null ? "" : c.over_pct >= 0.55 ? "ou-lean-O" : c.over_pct <= 0.45 ? "ou-lean-U" : "");
+  const l10 = lastN(r.last, 10), l20 = lastN(r.last, 20);
+  return (
+    <div className="streak-card">
+      <div className="sc-head">
+        <div className="sc-title">
+          {onTitle ? <button className="link-btn" onClick={onTitle}>{title}</button> : <b>{title}</b>}
+          {sub && <div className="tiny muted">{sub}</div>}
+        </div>
+        {kind && <span className={`ou-badge ou-${kind}`}>{length}× {KIND[kind]}</span>}
       </div>
-    </td>
+      <LastBoxes seq={r.last.slice(-10)} games={r.last_games?.slice(-10)} />
+      <div className="sc-chips">
+        {chip("letzte 10", l10.text, l10.lean, "Over in den letzten 10 Spielen")}
+        {chip("letzte 20", l20.text, l20.lean, "Over in den letzten 20 Spielen")}
+        {seasons.map((s) => r.seasons[s]?.games ? <Fragment key={s}>{chip(s, pct(r.seasons[s].over_pct), pctLean(r.seasons[s]), `${r.seasons[s].over}–${r.seasons[s].under} in ${r.seasons[s].games} Spielen`)}</Fragment> : null)}
+        {chip("gesamt", pct(r.total.over_pct), pctLean(r.total), `${r.total.over}–${r.total.under} in ${r.total.games} Spielen`)}
+        {chip("Rekord", `${r.longest_over}× O · ${r.longest_under}× U`, "", "Längste Over- und Under-Serie")}
+      </div>
+      {children}
+    </div>
   );
 }
 
@@ -94,7 +135,14 @@ const sortRuns = <T extends StreakRuns>(list: T[], sort: Sort, name: (x: T) => s
 function Teams({ league, seasons, sort }: { league: StreakLeague; seasons: string[]; sort: Sort }) {
   const teams = sortRuns(league.teams, sort === "league" ? "current" : sort, (t) => t.team);
   return (
-    <div className="table-wrap">
+    <>
+    <div className="show-m sc-teams">
+      {teams.map((t) => (
+        <StreakCard key={t.team_id} r={t} title={t.team} seasons={seasons}
+          sub={`letztes Spiel ${new Date(t.last_game).toLocaleDateString("de-CH")} · ${t.total.games} Spiele`} />
+      ))}
+    </div>
+    <div className="table-wrap hide-m">
       <table className="streak-table streak-teams">
         <thead>
           <tr>
@@ -114,6 +162,7 @@ function Teams({ league, seasons, sort }: { league: StreakLeague; seasons: strin
         </tbody>
       </table>
     </div>
+    </>
   );
 }
 
@@ -166,7 +215,22 @@ export default function StreaksPage() {
         {d.error && <div className="error">{d.error}</div>}
         {!d.data && !d.error && <div className="muted">Lade Serien … (nach einem Neustart des Servers kann das eine Minute dauern)</div>}
         {d.data && (
-          <div className="table-wrap">
+          <div className="show-m">
+            {leagues.map((l) => {
+              const k = id(l), isOpen = open.includes(k);
+              return (
+                <StreakCard key={k} r={l} seasons={seasons} onTitle={() => toggle(k)}
+                  title={<>{isOpen ? "▾" : "▸"} {l.league} <span className="tag">{l.gender_label}</span></>}
+                  sub={`${l.teams.length} Teams · letztes Spiel ${new Date(l.last_game).toLocaleDateString("de-CH")}`}>
+                  {isOpen && <Teams league={l} seasons={seasons} sort={sort} />}
+                </StreakCard>
+              );
+            })}
+            {!leagues.length && <div className="muted">Keine Liga gefunden.</div>}
+          </div>
+        )}
+        {d.data && (
+          <div className="table-wrap hide-m">
             <table className="streak-table">
               <thead>
                 <tr>

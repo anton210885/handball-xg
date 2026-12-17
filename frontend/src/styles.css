@@ -358,3 +358,30 @@ td.ou-lean-U { color: #c26a1b; font-weight: 600; }
 .ou-col { display: inline-flex; flex-direction: column; align-items: center; width: 18px; cursor: default; }
 .ou-col .ou-dot { margin-right: 0; }
 .ou-goals { font-size: 10px; line-height: 13px; color: var(--muted, #6b7280); font-variant-numeric: tabular-nums; }
+
+/* ---------- Als App vom Home-Bildschirm (iPhone/Android) ---------- */
+.reload-btn { display: none; }
+@media (max-width: 760px) {
+  /* Kerbe/Statusleiste und Home-Balken des iPhones freilassen */
+  .sidebar { padding-top: env(safe-area-inset-top); }
+  .main { padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right));
+    padding-bottom: calc(40px + env(safe-area-inset-bottom)); }
+  .mobile-title { flex: 1; }
+}
+@media (display-mode: standalone) and (max-width: 760px) {
+  .reload-btn { display: inline-block; font-size: 20px; }
+}
+
+/* Over/Under-Serien als Karten (Handy) */
+.streak-card { border: 1px solid var(--border); border-radius: 10px; padding: 10px; margin-bottom: 10px; background: var(--panel); }
+.sc-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+.sc-title { min-width: 0; }
+.sc-title .link-btn { font-weight: 600; }
+.sc-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.sc-chip { font-size: 12px; padding: 2px 8px; border-radius: 99px; background: var(--bg); white-space: nowrap; }
+.sc-chip.ou-lean-O b { color: #2f7d4f; }
+.sc-chip.ou-lean-U b { color: #c26a1b; }
+.sc-teams { margin-top: 10px; }
+.sc-teams .streak-card { background: var(--bg); border-color: transparent; }
+.sc-teams .sc-chip { background: var(--panel); }
+@media (max-width: 760px) { .show-m.sc-teams, div.show-m { display: block; } .ou-last { flex-wrap: wrap; } }
