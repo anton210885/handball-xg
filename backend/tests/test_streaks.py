@@ -38,5 +38,7 @@ def test_league_streaks_by_season_and_team():
     assert lg["seasons"]["24/25"]["over_pct"] == 0.5 and lg["seasons"]["25/26"]["over"] == 2
     one = next(t for t in lg["teams"] if t["team"] == "Eins")
     assert one["total"]["games"] == 4 and one["current"]["length"] == 2
+    assert [x["goals"] for x in lg["last_games"]] == [60, 40, 63, 61] and lg["last_games"][0]["line"] == 55.5
+    assert one["last_games"][2] == {**one["last_games"][2], "opponent": "Zwei", "home": False, "score": "33:30", "match": "Zwei – Eins"}
     many = [dict(r, game=NS(**{**vars(r["game"]), "id": 100 + i, "start_moscow": t0 + timedelta(days=100 + i)})) for i, r in enumerate(rows * 7)]
     assert len(league_streaks(rows + many, {})["leagues"][0]["last"]) == 20  # letzte 20 Spiele für „Over letzte 10 / 20“

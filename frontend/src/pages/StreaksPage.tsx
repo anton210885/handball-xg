@@ -1,5 +1,5 @@
 import { Fragment, useMemo } from "react";
-import { api, OU, StreakCounts, StreakLeague, StreakRuns } from "../api";
+import { api, LastGame, OU, StreakCounts, StreakLeague, StreakRuns } from "../api";
 import { fmt, pct } from "../labels";
 import { useLoad } from "../useLoad";
 import { usePersistentState } from "../usePersistentState";
@@ -33,10 +33,21 @@ function Current({ r }: { r: StreakRuns }) {
 }
 
 /** Letzte Spiele als Kästchen, ältestes links, neuestes rechts. */
-function Last({ seq }: { seq: string }) {
+function Last({ seq, games }: { seq: string; games?: LastGame[] }) {
+  const tip = (x: string, g?: LastGame) => g
+    ? `${new Date(g.date).toLocaleDateString("de-CH")} · ${g.opponent ? `${g.home ? "vs" : "@"} ${g.opponent}` : g.match} · ${g.score}\n`
+      + `${g.goals} Tore bei Linie ${String(g.line).replace(".", ",")} → ${KIND[x as OU]}`
+    : KIND[x as OU];
   return (
-    <td style={{ whiteSpace: "nowrap" }} title="Letzte Spiele, neuestes rechts (O = Over, U = Under, P = genau die Linie)">
-      {[...seq].map((x, i) => <span key={i} className={`ou-dot ou-${x}`}>{x}</span>)}
+    <td style={{ whiteSpace: "nowrap" }}>
+      <div className="ou-last">
+        {[...seq].map((x, i) => (
+          <span key={i} className="ou-col" title={tip(x, games?.[i])}>
+            <span className={`ou-dot ou-${x}`}>{x}</span>
+            {games?.[i] && <span className="ou-goals">{games[i].goals}</span>}
+          </span>
+        ))}
+      </div>
     </td>
   );
 }
@@ -66,7 +77,7 @@ function RunCells({ r, seasons }: { r: StreakRuns; seasons: string[] }) {
       <td className="num">{r.longest_over || "–"}</td>
       <td className="num">{r.longest_under || "–"}</td>
       <Current r={r} />
-      <Last seq={r.last.slice(-10)} />
+      <Last seq={r.last.slice(-10)} games={r.last_games?.slice(-10)} />
     </>
   );
 }

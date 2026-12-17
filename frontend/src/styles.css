@@ -354,3 +354,7 @@ button.link-btn:hover { text-decoration: underline; }
 .ou-badge { display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 12px; font-weight: 600; color: #fff; }
 td.ou-lean-O { color: #2f7d4f; font-weight: 600; }
 td.ou-lean-U { color: #c26a1b; font-weight: 600; }
+.ou-last { display: inline-flex; gap: 2px; }
+.ou-col { display: inline-flex; flex-direction: column; align-items: center; width: 18px; cursor: default; }
+.ou-col .ou-dot { margin-right: 0; }
+.ou-goals { font-size: 10px; line-height: 13px; color: var(--muted, #6b7280); font-variant-numeric: tabular-nums; }

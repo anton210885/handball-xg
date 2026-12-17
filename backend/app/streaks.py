@@ -49,6 +49,16 @@ def _counts(items: list[tuple]) -> dict:
     }
 
 
+def _last_game(g, total: int, line: float, start, team_names: dict[int, str], team_id: int | None = None) -> dict:
+    """Ein Spiel der Folge „letzte Spiele“: Tore, Linie, Datum, Paarung (bei Teams: Gegner und Heim/Auswärts)."""
+    home, away = team_names.get(g.home_team_id, "?"), team_names.get(g.away_team_id, "?")
+    d = {"goals": total, "line": line, "date": start.isoformat(), "score": f"{g.home_score}:{g.away_score}", "match": f"{home} – {away}"}
+    if team_id is not None:
+        d["opponent"] = away if team_id == g.home_team_id else home
+        d["home"] = team_id == g.home_team_id
+    return d
+
+
 def league_streaks(rows: list[dict], team_names: dict[int, str], last_n: int = 20) -> dict:
     """Je Liga (mit Geschlecht): Over-Anteil je Saison, Serien über alle Spiele der Liga, und je Team dasselbe."""
     leagues: dict[tuple, list] = defaultdict(list)
@@ -70,24 +80,27 @@ def league_streaks(rows: list[dict], team_names: dict[int, str], last_n: int = 2
             by_season[season].append((o, total, line))
             seasons_all.add(season)
             for tid in (g.home_team_id, g.away_team_id):
-                teams[tid].append((season, o, total, line, start))
+                teams[tid].append((season, o, total, line, start, g, tid))
         seq = [x[3] for x in games]
         team_rows = []
         for tid, tg in teams.items():
             t_seq = [x[1] for x in tg]
             t_season: dict[str, list] = defaultdict(list)
-            for season, o, total, line, _ in tg:
+            for season, o, total, line, *_ in tg:
                 t_season[season].append((o, total, line))
             team_rows.append({
                 "team_id": tid, "team": team_names.get(tid, f"Team {tid}"),
                 **runs(t_seq), "last": "".join(t_seq[-last_n:]), "last_game": tg[-1][4].isoformat(),
-                "total": _counts([(o, t, ln) for _, o, t, ln, _ in tg]),
+                "last_games": [_last_game(g, total, line, start, team_names, tid)
+                               for _, _, total, line, start, g, tid in tg[-last_n:]],
+                "total": _counts([(o, t, ln) for _, o, t, ln, *_ in tg]),
                 "seasons": {s: _counts(v) for s, v in t_season.items()},
             })
         team_rows.sort(key=lambda t: (-t["current"]["length"], t["team"]))
         out.append({
             "league": name, "gender": gender, "gender_label": GENDER_LABEL.get(gender, gender or "?"),
             **runs(seq), "last": "".join(seq[-last_n:]), "last_game": games[-1][0].isoformat(),
+            "last_games": [_last_game(g, total, line, start, team_names) for start, _, _, _, total, line, g in games[-last_n:]],
             "total": _counts([(x[3], x[4], x[5]) for x in games]),
             "seasons": {s: _counts(v) for s, v in by_season.items()},
             "teams": team_rows,
