@@ -61,6 +61,48 @@ function strategyOf(r: GridRow, market: string, markets: Record<string, string>,
   };
 }
 
+/** Quoten- und Linienbereich einer gespeicherten Strategie, gelesen aus Bedingungen wie „home >= 1.31“, „over <= 54.5“. */
+type Bounds = { lo: number; hi: number };
+type SavedRange = { s: Strategy; odds: Record<string, Bounds>; line: Bounds | null; extra: number };
+const RANGE_RE = /^\s*(home|away|Draw|over)\s*(>=|<=|>|<)\s*(-?\d+(?:[.,]\d+)?)\s*$/;
+const BASIC_RE = /^\s*(sex|league|tour|home_games|away_games)\b/;
+const SIDE_KEY: Record<string, string> = { home: "home", away: "away", Draw: "draw", over: "over" };
+const ruleText = (r: Strategy["rules"][number]) => r.formula ?? `${r.feature} ${r.op} ${r.value}`;
+
+function savedRange(s: Strategy): SavedRange {
+  const b: Record<string, Bounds> = {};
+  let extra = 0;
+  for (const r of s.rules) {
+    const f = ruleText(r);
+    const m = f.match(RANGE_RE);
+    if (m) {
+      const k = SIDE_KEY[m[1]], v = Number(m[3].replace(",", "."));
+      b[k] ??= { lo: -Infinity, hi: Infinity };
+      if (m[2].startsWith(">")) b[k].lo = Math.max(b[k].lo, v); else b[k].hi = Math.min(b[k].hi, v);
+    } else if (!BASIC_RE.test(f)) extra++;
+  }
+  const { over, ...odds } = b;
+  return { s, odds, line: over ?? null, extra };
+}
+
+const near = (a: number, b: number) => Math.abs(a - b) < 0.011;
+/** Gespeicherte Strategien im selben Markt, deren Quotenbereich (gleiche Seite) und Over-Linie diese Kombination treffen. */
+function existingFor(r: GridRow, market: string, list: SavedRange[]): { exact: SavedRange[]; overlap: SavedRange[] } {
+  const exact: SavedRange[] = [], overlap: SavedRange[] = [];
+  for (const x of list) {
+    if (x.s.market !== market) continue;
+    const o = x.odds[r.side];
+    if (!o || o.lo > r.odds_high || o.hi < r.odds_low) continue;
+    const rowLine = r.line_low === null || r.line_high === null ? null : { lo: r.line_low, hi: r.line_high };
+    if (rowLine && x.line && (x.line.lo > rowLine.hi || x.line.hi < rowLine.lo)) continue;
+    const sameOdds = near(o.lo, r.odds_low) && near(o.hi, r.odds_high);
+    const sameLine = rowLine ? !!x.line && near(x.line.lo, rowLine.lo) && near(x.line.hi, rowLine.hi) : !x.line;
+    (sameOdds && sameLine ? exact : overlap).push(x);
+  }
+  const order = (a: SavedRange, b: SavedRange) => Number(!!a.s.archived) - Number(!!b.s.archived) || (b.s.id ?? 0) - (a.s.id ?? 0);
+  return { exact: exact.sort(order), overlap: overlap.sort(order) };
+}
+
 /** Status für die Navigation in den Baukasten: Entwurf plus Spielauswahl (Gruppe, Liga, Saisons). */
 const builderState = (draft: Strategy, o: Origin) =>
   ({ draft, filter: { gender: o.gender, league: o.league, seasons: o.seasons, excludeErrors: o.excludeErrors } });
@@ -142,6 +184,25 @@ function MetricInfluence({ strategy, bets, compIds, excludeErrors, names, origin
 }
 
 /** Eine Kombination aufgeteilt nach Geschlecht, Liga und Saison. */
+/** Bereits gespeicherte Strategien für diesen Bereich – zum Öffnen im Baukasten. */
+function Existing({ found }: { found: { exact: SavedRange[]; overlap: SavedRange[] } }) {
+  const navigate = useNavigate();
+  if (!found.exact.length && !found.overlap.length) return <div className="small muted" style={{ marginBottom: 8 }}>Für diesen Bereich gibt es noch keine gespeicherte Strategie.</div>;
+  const item = (x: SavedRange) => (
+    <li key={x.s.id}>
+      <button className="link-btn" onClick={() => navigate("/strategien", { state: { draft: x.s } })} title="Im Baukasten öffnen">#{x.s.id} {x.s.name}</button>
+      {x.s.archived && <span className="tag"> archiviert</span>}
+      {x.extra > 0 && <span className="small muted"> · {x.extra} weitere Bedingung{x.extra > 1 ? "en" : ""}</span>}
+    </li>
+  );
+  return (
+    <div className="existing">
+      {found.exact.length > 0 && <><b>Schon gespeichert (gleicher Quoten- und Linienbereich)</b><ul>{found.exact.map(item)}</ul></>}
+      {found.overlap.length > 0 && <><b>Überschneidet sich mit</b><ul>{found.overlap.map(item)}</ul></>}
+    </div>
+  );
+}
+
 function Detail({ row, market, markets, compIds, excludeErrors, competitions, names, origin }: {
   row: GridRow; market: string; markets: Record<string, string>; compIds: number[]; excludeErrors: boolean; competitions: Competition[]; names: Names; origin: Origin;
 }) {
@@ -295,6 +356,10 @@ export default function AutoStrategiesPage() {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<Record<string, number>>({});
   const [open, setOpen] = useState<string | null>(null);
+  // Gespeicherte Strategien, um Bereiche zu markieren, die es schon gibt
+  const stored = useLoad(() => api.strategies(), [JSON.stringify(saved)]);
+  const ranges = useMemo(() => (stored.data ?? []).map(savedRange), [stored.data]);
+  const foundFor = (r: GridRow) => existingFor(r, data!.market, ranges);
 
   const toggle = <T,>(list: T[], x: T) => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x]);
   const odds = parseRanges(oddsText);
@@ -346,7 +411,7 @@ export default function AutoStrategiesPage() {
   };
 
   const multiMin = (data?.rows ?? []).some((r) => r.min_games !== data!.rows[0].min_games);
-  const cols = 9 + (multiMin && groupBy === "none" ? 1 : 0) + (data?.test_season ? 1 : 0);
+  const cols = 10 + (multiMin && groupBy === "none" ? 1 : 0) + (data?.test_season ? 1 : 0);
   const th = (k: SortKey, label: string, title?: string) => (
     <th className="num" title={title} onClick={() => setSort(sort === k ? "order" : k)} style={{ cursor: "pointer" }}>
       {label}{sort === k ? " ▼" : ""}
@@ -449,6 +514,7 @@ export default function AutoStrategiesPage() {
                 {th("bets", "Wetten")}{th("hit_rate", "Trefferquote")}{th("avg_odds", "Ø Quote", "durchschnittliche Quote des gesetzten Marktes")}
                 {th("profit", "Profit")}{th("roi", "Rendite")}
                 {data.test_season && <th className="num">Prüf-Saison</th>}
+                <th title="Gibt es dafür schon eine gespeicherte Strategie? ✓ = gleicher Quoten- und Linienbereich, ≈ = überschneidet sich">Vorhanden</th>
                 <th>Ampel</th><th></th>
               </tr>
             </thead>
@@ -472,9 +538,11 @@ export default function AutoStrategiesPage() {
                     const [icon, color] = LIGHT[r.light];
                     const id = saved[key(r)];
                     const isOpen = open === key(r);
+                    const found = foundFor(r);
+                    const active = found.exact.filter((x) => !x.s.archived);
                     return (
                       <Fragment key={key(r)}>
-                        <tr className={`${r.line_low === null ? "grid-noline" : ""} ${isOpen ? "selected" : ""}`}>
+                        <tr className={`${r.line_low === null ? "grid-noline" : ""} ${isOpen ? "selected" : ""} ${active.length ? "grid-exists" : ""}`}>
                           <td><b>{SIDE[r.side]}</b> {num(r.odds_low)} – {num(r.odds_high)}</td>
                           <td>{rangeText(r.line_low, r.line_high)}</td>
                           {multiMin && groupBy === "none" && <td>{gamesText(r.min_games)}</td>}
@@ -491,6 +559,20 @@ export default function AutoStrategiesPage() {
                               <div className="tiny muted">{r.test?.bets ?? 0} W.</div>
                             </td>
                           )}
+                          <td style={{ whiteSpace: "nowrap" }}>
+                            {found.exact.length > 0 && (
+                              <button className={`tag tag-btn ${active.length ? "good" : ""}`} onClick={() => setOpen(key(r))}
+                                title={found.exact.map((x) => `#${x.s.id} ${x.s.name}${x.s.archived ? " (archiviert)" : ""}`).join("\n")}>
+                                ✓ {active.length ? `#${active[0].s.id}` : "archiviert"}{found.exact.length > 1 ? ` +${found.exact.length - 1}` : ""}
+                              </button>
+                            )}
+                            {found.overlap.length > 0 && (
+                              <button className="tag tag-btn" onClick={() => setOpen(key(r))}
+                                title={"Überschneidet sich mit:\n" + found.overlap.map((x) => `#${x.s.id} ${x.s.name}${x.s.archived ? " (archiviert)" : ""}`).join("\n")}>
+                                ≈ {found.overlap.length}
+                              </button>
+                            )}
+                          </td>
                           <td title={r.light_reason}><span style={{ color, fontSize: 16 }}>{icon}</span></td>
                           <td style={{ whiteSpace: "nowrap" }}>
                             <button className="secondary small-btn" disabled={!r.bets} onClick={() => setOpen(isOpen ? null : key(r))}>
@@ -508,6 +590,7 @@ export default function AutoStrategiesPage() {
                         {isOpen && (
                           <tr className="grid-detail-row">
                             <td colSpan={cols}>
+                              <Existing found={found} />
                               <Detail row={r} market={data.market} markets={markets} compIds={query.ids} excludeErrors={query.origin.excludeErrors} competitions={competitions}
                                 names={names} origin={query.origin} />
                             </td>

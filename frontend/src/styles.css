@@ -334,3 +334,11 @@ button.tag-btn:hover { filter: brightness(0.95); text-decoration: underline; }
 .funnel-table { margin-bottom: 2px; }
 .funnel-table tr.funnel-normal td { background: rgba(127, 127, 127, .08); }
 .funnel-table tr.funnel-last td { background: var(--accent-soft, rgba(80, 120, 255, .1)); font-weight: 600; }
+
+/* Auto-Strategien: Bereiche, für die es schon gespeicherte Strategien gibt */
+.grid-table tr.grid-exists td:first-child { box-shadow: inset 3px 0 0 var(--good); }
+.existing { margin-bottom: 10px; font-size: 13px; }
+.existing ul { margin: 4px 0 8px; padding-left: 18px; }
+.existing li { margin: 2px 0; }
+button.link-btn { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-align: left; }
+button.link-btn:hover { text-decoration: underline; }
