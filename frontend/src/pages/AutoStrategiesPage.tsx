@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, Stage, Competition, GridDetail, GridResult, GridRow, GridSums, Strategy, ThresholdMetric as GridMetric } from "../api";
 import { useCompetition } from "../App";
@@ -8,6 +8,7 @@ import { nameLabel, Names } from "../components/ConditionEditor";
 import { parseRanges, rangesText } from "../components/StrategyBreakdown";
 import { fmt, pct } from "../labels";
 import { useLoad } from "../useLoad";
+import { usePersistentState } from "../usePersistentState";
 
 type Range = [number, number];
 const DEFAULT_ODDS: Range[] = [[1.1, 1.3], [1.31, 1.5], [1.51, 1.7], [1.71, 1.9]];
@@ -338,24 +339,32 @@ export default function AutoStrategiesPage() {
     for (const [k, l] of Object.entries(meta.data?.features ?? {})) out[k] ??= { label: l };
     return out;
   }, [meta.data]);
-  const gameFilter = useGameFilter(competitions, (c) => c.finished > 0);
+  const gameFilter = useGameFilter(competitions, (c) => c.finished > 0, "auto");
 
-  const [market, setMarket] = useState("home");
-  const [stage, setStage] = useState<Stage>("all");
-  const [sides, setSides] = useState<string[]>(["home", "away"]);
-  const [oddsText, setOddsText] = useState(rangesText(DEFAULT_ODDS));
-  const [lineText, setLineText] = useState(rangesText(DEFAULT_LINES));
-  const [noLine, setNoLine] = useState(true);
-  const [minGames, setMinGames] = useState<number[]>([5, 10, 15, 20]);
-  const [minBets, setMinBets] = useState(0);
-  const [sort, setSort] = useState<SortKey>("order");
-  const [groupBy, setGroupBy] = useState<GroupBy>("odds");
-  const [data, setData] = useState<GridResult | null>(null);
-  const [query, setQuery] = useState<{ ids: number[]; origin: Origin } | null>(null);
+  const [market, setMarket] = usePersistentState("auto.market", "home");
+  const [stage, setStage] = usePersistentState<Stage>("auto.stage", "all");
+  const [sides, setSides] = usePersistentState<string[]>("auto.sides", ["home", "away"]);
+  const [oddsText, setOddsText] = usePersistentState("auto.oddsText", rangesText(DEFAULT_ODDS));
+  const [lineText, setLineText] = usePersistentState("auto.lineText", rangesText(DEFAULT_LINES));
+  const [noLine, setNoLine] = usePersistentState("auto.noLine", true);
+  const [minGames, setMinGames] = usePersistentState<number[]>("auto.minGames", [5, 10, 15, 20]);
+  const [minBets, setMinBets] = usePersistentState("auto.minBets", 0);
+  const [sort, setSort] = usePersistentState<SortKey>("auto.sort", "order");
+  const [groupBy, setGroupBy] = usePersistentState<GroupBy>("auto.groupBy", "odds");
+  const [data, setData] = usePersistentState<GridResult | null>("auto.data", null);
+  const [query, setQuery] = usePersistentState<{ ids: number[]; origin: Origin } | null>("auto.query", null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState<Record<string, number>>({});
-  const [open, setOpen] = useState<string | null>(null);
+  const [saved, setSaved] = usePersistentState<Record<string, number>>("auto.saved", {});
+  const [open, setOpen] = usePersistentState<string | null>("auto.open", null);
+  // Beim Zurückkommen (z. B. aus dem Baukasten) wieder an dieselbe Stelle scrollen
+  useEffect(() => {
+    const y = Number(sessionStorage.getItem("auto.scroll") || 0);
+    if (y) setTimeout(() => window.scrollTo(0, y), 50);
+    const remember = () => sessionStorage.setItem("auto.scroll", String(window.scrollY));
+    window.addEventListener("scroll", remember, { passive: true });
+    return () => window.removeEventListener("scroll", remember);
+  }, []);
   // Gespeicherte Strategien, um Bereiche zu markieren, die es schon gibt
   const stored = useLoad(() => api.strategies(), [JSON.stringify(saved)]);
   const ranges = useMemo(() => (stored.data ?? []).map(savedRange), [stored.data]);

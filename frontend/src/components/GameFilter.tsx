@@ -1,13 +1,16 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
+import { usePersistentState } from "../usePersistentState";
 import { Competition } from "../api";
 import { leagueName } from "../analysisFilters";
 
 /** Filter für Auswertungen: Gruppe (Geschlecht), Liga, Saisons und Datenfehler. Liefert die gewählten Wettbewerbe. */
-export function useGameFilter(competitions: Competition[], usable: (c: Competition) => boolean = c => c.finished > 0) {
-  const [gender, setGender] = useState("all");
-  const [league, setLeague] = useState("all");
-  const [seasons, setSeasons] = useState<string[]>([]);
-  const [excludeErrors, setExcludeErrors] = useState(true);
+/** persistKey: Auswahl im Browser-Tab merken (z. B. "auto"), damit sie nach dem Zurückkommen noch da ist. */
+export function useGameFilter(competitions: Competition[], usable: (c: Competition) => boolean = c => c.finished > 0, persistKey?: string) {
+  const k = (n: string) => (persistKey ? `${persistKey}.filter.${n}` : undefined);
+  const [gender, setGender] = usePersistentState(k("gender"), "all");
+  const [league, setLeague] = usePersistentState(k("league"), "all");
+  const [seasons, setSeasons] = usePersistentState<string[]>(k("seasons"), []);
+  const [excludeErrors, setExcludeErrors] = usePersistentState(k("excludeErrors"), true);
 
   const pool = competitions.filter(c => usable(c) && (gender === "all" || c.gender === gender));
   const leagues = useMemo(() => [...new Set(pool.map(leagueName))].sort(), [competitions, gender]);
