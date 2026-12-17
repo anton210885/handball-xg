@@ -41,15 +41,32 @@ function Last({ seq }: { seq: string }) {
   );
 }
 
+/** Over in den letzten n Spielen, z. B. „6 / 10“ und Prozent ohne Push. */
+function LastN({ seq, n }: { seq: string; n: number }) {
+  const part = seq.slice(-n);
+  if (!part.length) return <td className="num muted">–</td>;
+  const over = [...part].filter((x) => x === "O").length, under = [...part].filter((x) => x === "U").length;
+  const share = over + under ? over / (over + under) : null;
+  const lean = share === null ? "" : share >= 0.55 ? "ou-lean-O" : share <= 0.45 ? "ou-lean-U" : "";
+  return (
+    <td className={`num ${lean}`} title={`Letzte ${part.length} Spiele: ${over} Over, ${under} Under${part.length - over - under ? `, ${part.length - over - under} Push` : ""}`}>
+      {over} / {part.length}
+      <div className="tiny muted">{pct(share)}</div>
+    </td>
+  );
+}
+
 function RunCells({ r, seasons }: { r: StreakRuns; seasons: string[] }) {
   return (
     <>
       {seasons.map((s) => <SeasonCell key={s} c={r.seasons[s]} />)}
       <SeasonCell c={r.total} />
+      <LastN seq={r.last} n={10} />
+      <LastN seq={r.last} n={20} />
       <td className="num">{r.longest_over || "–"}</td>
       <td className="num">{r.longest_under || "–"}</td>
       <Current r={r} />
-      <Last seq={r.last} />
+      <Last seq={r.last.slice(-10)} />
     </>
   );
 }
@@ -72,8 +89,8 @@ function Teams({ league, seasons, sort }: { league: StreakLeague; seasons: strin
           <tr>
             <th>Team</th>
             {seasons.map((s) => <th key={s} className="num">Over {s}</th>)}
-            <th className="num">Over gesamt</th><th className="num">längste Over</th><th className="num">längste Under</th>
-            <th>aktuell</th><th>letzte Spiele</th>
+            <th className="num">Over gesamt</th><th className="num">Over letzte 10</th><th className="num">Over letzte 20</th><th className="num">längste Over</th><th className="num">längste Under</th>
+            <th>aktuell</th><th>letzte 10 Spiele</th>
           </tr>
         </thead>
         <tbody>
@@ -105,7 +122,7 @@ export default function StreaksPage() {
   }, [d.data, gender, search, sort]);
   const id = (l: StreakLeague) => `${l.league}|${l.gender}`;
   const toggle = (k: string) => setOpen(open.includes(k) ? open.filter((x) => x !== k) : [...open, k]);
-  const cols = 7 + seasons.length;
+  const cols = 9 + seasons.length;
 
   return (
     <div>
@@ -145,6 +162,8 @@ export default function StreaksPage() {
                   <th>Liga</th>
                   {seasons.map((s) => <th key={s} className="num">Over {s}</th>)}
                   <th className="num">Over gesamt</th>
+                  <th className="num" title="Wie viele der letzten 10 Spiele über der Linie lagen">Over letzte 10</th>
+                  <th className="num" title="Wie viele der letzten 20 Spiele über der Linie lagen">Over letzte 20</th>
                   <th className="num" title="Längste Serie von Over-Spielen in Folge">längste Over</th>
                   <th className="num" title="Längste Serie von Under-Spielen in Folge">längste Under</th>
                   <th>aktuell</th><th>letzte 10 Spiele</th>

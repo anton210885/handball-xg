@@ -49,7 +49,7 @@ def _counts(items: list[tuple]) -> dict:
     }
 
 
-def league_streaks(rows: list[dict], team_names: dict[int, str], last_n: int = 10) -> dict:
+def league_streaks(rows: list[dict], team_names: dict[int, str], last_n: int = 20) -> dict:
     """Je Liga (mit Geschlecht): Over-Anteil je Saison, Serien über alle Spiele der Liga, und je Team dasselbe."""
     leagues: dict[tuple, list] = defaultdict(list)
     for r in rows:
