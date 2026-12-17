@@ -212,6 +212,9 @@ def streak_lines(lg: dict, home_id: int, away_id: int, team_names: dict[int, str
         if sc and sc.get("over_pct") is not None:
             bits.append(f"{season}: {round(sc['over_pct'] * 100)} % Over")
         bits.append(f"Rekord {r['longest_over']}× O / {r['longest_under']}× U")
+        if r.get("runs_over") or r.get("runs_under"):
+            bits.append(f"Ø Serie O {_num(r.get('avg_over'))} / U {_num(r.get('avg_under'))}"
+                        f" · Median O {_num(r.get('median_over'))} / U {_num(r.get('median_under'))}")
         return [f"{label}: " + " · ".join(bits), "   " + "".join(OU_BOX.get(x, "") for x in last) + "  <i>(alt → neu)</i>"]
     teams = {t["team_id"]: t for t in lg["teams"]}
     out = ["", "🔁 <b>Serien</b> (Tore gegen Over-Linie)"]

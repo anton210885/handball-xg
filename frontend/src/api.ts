@@ -458,7 +458,9 @@ export type VerifyGameMetrics = {
 export type OU = "O" | "U" | "P";
 export type StreakCounts = { games: number; over: number; under: number; push: number; over_pct: number | null; avg_total: number | null; avg_line: number | null };
 export type LastGame = { goals: number; line: number; date: string; score: string; match: string; opponent?: string; home?: boolean };
-export type StreakRuns = { longest_over: number; longest_under: number; current: { kind: OU | null; length: number }; last: string; last_game: string;
+export type StreakRuns = { longest_over: number; longest_under: number;
+  runs_over: number; runs_under: number; avg_over: number | null; avg_under: number | null; median_over: number | null; median_under: number | null;
+  current: { kind: OU | null; length: number }; last: string; last_game: string;
   last_games?: LastGame[];
   total: StreakCounts; seasons: Record<string, StreakCounts> };
 export type StreakTeam = StreakRuns & { team_id: number; team: string };

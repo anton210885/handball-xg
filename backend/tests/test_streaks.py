@@ -42,3 +42,13 @@ def test_league_streaks_by_season_and_team():
     assert one["last_games"][2] == {**one["last_games"][2], "opponent": "Zwei", "home": False, "score": "33:30", "match": "Zwei – Eins"}
     many = [dict(r, game=NS(**{**vars(r["game"]), "id": 100 + i, "start_moscow": t0 + timedelta(days=100 + i)})) for i, r in enumerate(rows * 7)]
     assert len(league_streaks(rows + many, {})["leagues"][0]["last"]) == 20  # letzte 20 Spiele für „Over letzte 10 / 20“
+
+
+def test_runs_average_and_median_from_two():
+    # Over-Blöcke: 3, 1 (zählt nicht), 2 · Under-Blöcke: 1 (zählt nicht), 4 · Push trennt
+    r = runs(list("OOOUOPOOUUUU"))
+    assert (r["runs_over"], r["avg_over"], r["median_over"]) == (2, 2.5, 2.5)
+    assert (r["runs_under"], r["avg_under"], r["median_under"]) == (1, 4, 4)
+    assert r["current"] == {"kind": "U", "length": 4}
+    single = runs(list("OUOU"))
+    assert single["runs_over"] == 0 and single["avg_over"] is None and single["median_under"] is None

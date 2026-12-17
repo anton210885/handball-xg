@@ -3,11 +3,13 @@ wie viele Spiele in Folge, und wie lautet die aktuelle Serie."""
 from __future__ import annotations
 
 from collections import defaultdict
+from statistics import median
 
 from .goal_correlation import _season_key
 from .pregame import league_label
 
 GENDER_LABEL = {"men": "Männer", "women": "Frauen"}
+MIN_RUN = 2  # ab so vielen gleichen Ausgängen in Folge zählt es als Serie
 
 
 def outcome(game, features: dict) -> str | None:
@@ -20,18 +22,30 @@ def outcome(game, features: dict) -> str | None:
 
 
 def runs(seq: list[str]) -> dict:
-    """Längste Over- und Under-Serie sowie die aktuelle Serie (vom letzten Spiel rückwärts).
+    """Längste Over- und Under-Serie, die aktuelle Serie (vom letzten Spiel rückwärts) sowie Durchschnitt und Median
+    der Serienlängen. Als Serie zählt erst, was mindestens 2-mal in Folge kam; ein einzelnes Over oder Under nicht.
     Ein Push (Tore = Linie) beendet eine Serie."""
     longest = {"O": 0, "U": 0}
+    blocks: dict[str, list[int]] = {"O": [], "U": []}
     cur_kind, cur_len = None, 0
     for x in seq:
         if x == cur_kind:
             cur_len += 1
         else:
+            if cur_kind in blocks:
+                blocks[cur_kind].append(cur_len)
             cur_kind, cur_len = x, 1
         if x in longest:
             longest[x] = max(longest[x], cur_len)
-    return {"longest_over": longest["O"], "longest_under": longest["U"], "current": {"kind": cur_kind, "length": cur_len}}
+    if cur_kind in blocks:
+        blocks[cur_kind].append(cur_len)  # die laufende Serie zählt mit
+    out = {"longest_over": longest["O"], "longest_under": longest["U"], "current": {"kind": cur_kind, "length": cur_len}}
+    for k, name in (("O", "over"), ("U", "under")):
+        real = [n for n in blocks[k] if n >= MIN_RUN]
+        out[f"runs_{name}"] = len(real)
+        out[f"avg_{name}"] = sum(real) / len(real) if real else None
+        out[f"median_{name}"] = median(real) if real else None
+    return out
 
 
 def _counts(items: list[tuple]) -> dict:

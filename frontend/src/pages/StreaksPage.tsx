@@ -87,6 +87,8 @@ function StreakCard({ r, title, sub, seasons, onTitle, children }: {
         {seasons.map((s) => r.seasons[s]?.games ? <Fragment key={s}>{chip(s, pct(r.seasons[s].over_pct), pctLean(r.seasons[s]), `${r.seasons[s].over}–${r.seasons[s].under} in ${r.seasons[s].games} Spielen`)}</Fragment> : null)}
         {chip("gesamt", pct(r.total.over_pct), pctLean(r.total), `${r.total.over}–${r.total.under} in ${r.total.games} Spielen`)}
         {chip("Rekord", `${r.longest_over}× O · ${r.longest_under}× U`, "", "Längste Over- und Under-Serie")}
+        {(r.runs_over || r.runs_under) ? chip("Ø Serie", `${fmt(r.avg_over, 1)} O · ${fmt(r.avg_under, 1)} U`, "", RUN_HINT(r)) : null}
+        {(r.runs_over || r.runs_under) ? chip("Median", `${fmt(r.median_over, 1)} O · ${fmt(r.median_under, 1)} U`, "", RUN_HINT(r)) : null}
       </div>
       {children}
     </div>
@@ -108,6 +110,19 @@ function LastN({ seq, n }: { seq: string; n: number }) {
   );
 }
 
+const RUN_HINT = (r: StreakRuns) =>
+  `Länge der Serien ab 2 in Folge (ein einzelnes Over/Under zählt nicht): ${r.runs_over} Over-Serien, ${r.runs_under} Under-Serien`;
+
+/** Längste Serie groß, darunter Durchschnitt und Median der Serien ab 2 in Folge. */
+function RunLen({ longest, avg, med, n, kind }: { longest: number; avg: number | null; med: number | null; n: number; kind: string }) {
+  return (
+    <td className="num" title={`${kind}: längste Serie ${longest}; ${n} Serien ab 2 in Folge – Durchschnitt ${fmt(avg, 2)}, Median ${fmt(med, 1)}`}>
+      {longest || "–"}
+      {n > 0 && <div className="tiny muted">Ø {fmt(avg, 1)} · Med {fmt(med, 1)}</div>}
+    </td>
+  );
+}
+
 function RunCells({ r, seasons }: { r: StreakRuns; seasons: string[] }) {
   return (
     <>
@@ -115,8 +130,8 @@ function RunCells({ r, seasons }: { r: StreakRuns; seasons: string[] }) {
       <SeasonCell c={r.total} />
       <LastN seq={r.last} n={10} />
       <LastN seq={r.last} n={20} />
-      <td className="num">{r.longest_over || "–"}</td>
-      <td className="num">{r.longest_under || "–"}</td>
+      <RunLen longest={r.longest_over} avg={r.avg_over} med={r.median_over} n={r.runs_over} kind="Over" />
+      <RunLen longest={r.longest_under} avg={r.avg_under} med={r.median_under} n={r.runs_under} kind="Under" />
       <Current r={r} />
       <Last seq={r.last.slice(-10)} games={r.last_games?.slice(-10)} />
     </>
@@ -148,7 +163,7 @@ function Teams({ league, seasons, sort }: { league: StreakLeague; seasons: strin
           <tr>
             <th>Team</th>
             {seasons.map((s) => <th key={s} className="num">Over {s}</th>)}
-            <th className="num">Over gesamt</th><th className="num">Over letzte 10</th><th className="num">Over letzte 20</th><th className="num">längste Over</th><th className="num">längste Under</th>
+            <th className="num">Over gesamt</th><th className="num">Over letzte 10</th><th className="num">Over letzte 20</th><th className="num" title="Längste Over-Serie; darunter Durchschnitt und Median der Serien ab 2 in Folge">längste Over</th><th className="num" title="Längste Under-Serie; darunter Durchschnitt und Median der Serien ab 2 in Folge">längste Under</th>
             <th>aktuell</th><th>letzte 10 Spiele</th>
           </tr>
         </thead>
@@ -239,8 +254,8 @@ export default function StreaksPage() {
                   <th className="num">Over gesamt</th>
                   <th className="num" title="Wie viele der letzten 10 Spiele über der Linie lagen">Over letzte 10</th>
                   <th className="num" title="Wie viele der letzten 20 Spiele über der Linie lagen">Over letzte 20</th>
-                  <th className="num" title="Längste Serie von Over-Spielen in Folge">längste Over</th>
-                  <th className="num" title="Längste Serie von Under-Spielen in Folge">längste Under</th>
+                  <th className="num" title="Längste Serie von Over-Spielen in Folge; darunter Durchschnitt (Ø) und Median der Serien ab 2 in Folge">längste Over</th>
+                  <th className="num" title="Längste Serie von Under-Spielen in Folge; darunter Durchschnitt (Ø) und Median der Serien ab 2 in Folge">längste Under</th>
                   <th>aktuell</th><th>letzte 10 Spiele</th>
                 </tr>
               </thead>
