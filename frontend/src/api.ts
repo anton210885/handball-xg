@@ -472,7 +472,7 @@ export type StreakRuns = { longest_over: number; longest_under: number;
   total: StreakCounts; seasons: Record<string, StreakCounts> };
 export type StreakTeam = StreakRuns & { team_id: number; team: string };
 export type StreakLeague = StreakRuns & { league: string; gender: string; gender_label: string; teams: StreakTeam[] };
-export type HistoryGame = LastGame & { game_id: number; season: string; diff: number; outcome: OU };
+export type HistoryGame = LastGame & { game_id: number; season: string; diff: number; outcome: OU; round: number | null };
 export type StreakHistory = { league: string; gender: string; season: string | null; team_id: number | null; team: string | null;
   seasons: string[]; games: HistoryGame[] };
 export type StreakResult = { seasons: string[]; leagues: StreakLeague[] };

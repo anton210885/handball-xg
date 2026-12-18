@@ -92,16 +92,33 @@ def _last_game(g, total: int, line: float, start, team_names: dict[int, str], te
     return d
 
 
+def game_rounds(rows: list[dict]) -> dict[int, int]:
+    """Runde (Spieltag) je beendetem Spiel, aus den Spielen selbst abgeleitet – die Quellen liefern keine Runde.
+
+    Je Wettbewerb zählt jedes Team seine Spiele in zeitlicher Folge; Runde = die höhere der beiden Spielnummern.
+    Ein Nachholspiel zählt so etwa zur Runde, in der es gespielt wird."""
+    count: dict[tuple, int] = defaultdict(int)
+    out = {}
+    finished = sorted((r["game"] for r in rows if r["game"].finished), key=lambda g: (g.start_moscow, g.id))
+    for g in finished:
+        h, a = (g.competition_id, g.home_team_id), (g.competition_id, g.away_team_id)
+        count[h] += 1
+        count[a] += 1
+        out[g.id] = max(count[h], count[a])
+    return out
+
+
 def league_history(rows: list[dict], team_names: dict[int, str], league: str, gender: str,
                    season: str | None = None, team_id: int | None = None) -> dict:
     """Alle Spiele einer Liga (optional einer Saison bzw. eines Teams) in zeitlicher Folge:
     Tore, Linie, Tore minus Linie und Over/Under – Grundlage für die Verlaufsgrafik."""
     games, seasons = [], set()
-    for r in rows:
+    league_rows = [r for r in rows if r["game"].competition is not None
+                   and league_label(r["game"].competition) == league and r["game"].competition.gender == gender]
+    rounds = game_rounds(league_rows)
+    for r in league_rows:
         g, f = r["game"], r["features"]
         comp = g.competition
-        if league_label(comp) != league or comp.gender != gender:
-            continue
         if team_id is not None and team_id not in (g.home_team_id, g.away_team_id):
             continue
         o = outcome(g, f)
@@ -112,7 +129,7 @@ def league_history(rows: list[dict], team_names: dict[int, str], league: str, ge
             continue
         total = g.home_score + g.away_score
         d = _last_game(g, total, f["over_line"], g.start_moscow, team_names, team_id)
-        d.update(game_id=g.id, season=comp.season, diff=total - f["over_line"], outcome=o)
+        d.update(game_id=g.id, season=comp.season, diff=total - f["over_line"], outcome=o, round=rounds.get(g.id))
         games.append(d)
     games.sort(key=lambda x: (x["date"], x["game_id"]))
     return {"league": league, "gender": gender, "season": season, "team_id": team_id,

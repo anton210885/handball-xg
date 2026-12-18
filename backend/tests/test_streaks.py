@@ -72,7 +72,7 @@ def test_league_history_by_season_and_team():
     comp_a = NS(season="25/26", gender="men", country="Romania", league="Liga nationala", name="X")
     comp_b = NS(season="26/27", gender="men", country="Romania", league="Liga nationala", name="X")
     def game(gid, comp, day, h, a, hs, as_, line):
-        g = NS(id=gid, competition=comp, finished=True, home_score=hs, away_score=as_, home_team_id=h, away_team_id=a,
+        g = NS(id=gid, competition=comp, competition_id=comp.season, finished=True, home_score=hs, away_score=as_, home_team_id=h, away_team_id=a,
                start_moscow=datetime(2026, 1, 1) + timedelta(days=day))
         return {"game": g, "features": {"over_line": line}}
     rows = [game(1, comp_a, 0, 1, 2, 30, 30, 55.5), game(2, comp_b, 300, 1, 3, 25, 25, 52.5), game(3, comp_b, 301, 2, 3, 28, 27, 55.0)]
@@ -82,3 +82,15 @@ def test_league_history_by_season_and_team():
     assert all_["games"][0]["diff"] == 4.5
     one = league_history(rows, {1: "A", 2: "B", 3: "C"}, name, "men", season="26/27", team_id=3)
     assert [g["game_id"] for g in one["games"]] == [2, 3] and one["team"] == "C" and one["games"][0]["opponent"] == "A"
+    # Runde: je Saison neu gezählt; Team 3 spielt sein zweites Spiel → Runde 2
+    assert [(g["game_id"], g["round"]) for g in all_["games"]] == [(1, 1), (2, 1), (3, 2)]
+
+
+def test_game_rounds_with_postponed_game():
+    from app.streaks import game_rounds
+    def g(gid, day, h, a):
+        return {"game": NS(id=gid, competition_id=1, home_team_id=h, away_team_id=a, finished=True,
+                           start_moscow=datetime(2026, 1, 1) + timedelta(days=day))}
+    # Runde 1: 1–2, 3–4; Runde 2: 1–3 (2–4 verschoben); Runde 3: 1–4, 2–3; Nachholspiel 2–4
+    rows = [g(1, 0, 1, 2), g(2, 0, 3, 4), g(3, 7, 1, 3), g(4, 14, 1, 4), g(5, 14, 2, 3), g(6, 16, 2, 4)]
+    assert game_rounds(rows) == {1: 1, 2: 1, 3: 2, 4: 3, 5: 3, 6: 3}
