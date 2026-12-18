@@ -39,3 +39,17 @@ def test_validate_reports_differences():
 
 def test_season_label():
     assert season_label(2024) == "24/25" and season_label(2026) == "26/27"
+
+
+def test_parse_schedule_with_round_column():
+    """Seit 2026 hat der Spielplan eine Spalte „라운드“ zwischen Geschlecht und Paarung."""
+    from app.sources import koreahandball as kh
+    html = """<table><thead><tr><th>날짜</th><th>시간</th><th>구분</th><th>라운드</th><th>경기</th></tr></thead>
+    <tr><td>2026.12.06 (일)</td><td>14:55</td><td>남</td><td>1R</td>
+        <td class="game_score"><span class="name">인천도시공사</span><a href="detail.php?match_seq=5509" class="score">
+        <span>23</span> : <span>31</span></a><span class="name">SK호크스</span></td></tr>
+    <tr><td>17:10</td><td>여</td><td>스플릿 (Split)</td><td>부산시설공단 - : - 삼척시청</td></tr></table>"""
+    games = kh.parse_schedule(html)
+    assert [(g.match_seq, g.gender, g.home, g.away, g.home_score, g.away_score) for g in games] == [
+        (5509, "men", "인천도시공사", "SK호크스", 23, 31), (None, "women", "부산시설공단", "삼척시청", None, None)]
+    assert games[0].start_moscow.hour == 8 and games[1].start_moscow.day == 6

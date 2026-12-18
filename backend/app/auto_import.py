@@ -55,12 +55,22 @@ def run_once(session: Session) -> str:
     for comp in current_competitions(session, now_moscow):
         if importer.STATUS["running"]:
             break
-        r = importer.import_competition(session, comp.id, settle_hours=SETTLE_HOURS)
+        try:  # eine ausgefallene Quelle (z. B. Zeitüberschreitung) soll die anderen Ligen nicht aufhalten
+            r = importer.import_competition(session, comp.id, settle_hours=SETTLE_HOURS)
+        except Exception as ex:
+            log.exception("Import %s fehlgeschlagen", comp.name)
+            parts.append(f"{comp.season} {comp.name} ({comp.gender}): Fehler ({ex})")
+            continue
         parts.append(f"{comp.season} {comp.name} ({comp.gender}): {r['imported']} neu" +
                      (f", {len(r['errors'])} Fehler" if r["errors"] else ""))
-    korea = import_korea(session, [korea_season(datetime.now())])
-    new_korea = sum(v for k, v in korea["report"].items() if k.startswith("mit Würfen"))
-    parts.append(f"Korea: {new_korea} neu")
+    try:
+        korea = import_korea(session, [korea_season(datetime.now())])
+        new_korea = sum(v for k, v in korea["report"].items() if k.startswith("mit Würfen"))
+        parts.append(f"Korea: {new_korea} neu")
+    except Exception as ex:
+        log.exception("Korea-Import fehlgeschlagen")
+        new_korea = 0
+        parts.append(f"Korea: Fehler ({ex})")
     try:
         new_romania = import_romania(session, settle_hours=SETTLE_HOURS)["report"].get("mit Würfen", 0)
         parts.append(f"Rumänien: {new_romania} neu")

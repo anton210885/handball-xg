@@ -135,7 +135,8 @@ def parse_schedule(html: str, playoff: bool = False) -> list[ScheduleGame]:
         if day is None or len(cells) < 3 or cells[1] not in ("남", "여"):
             continue
         hh, mm = (int(x) for x in cells[0].split(":"))
-        g = _GAME.match(cells[2])
+        # Seit 2026 steht zwischen Geschlecht und Paarung eine Spalte „라운드“ (Runde) – die Paarung ist die erste passende Zelle
+        g = next((m for m in (_GAME.match(c) for c in cells[2:4]) if m), None)
         if not g:
             continue
         seq = re.search(r"match_seq=(\d+)", str(tr))
