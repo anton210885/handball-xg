@@ -51,6 +51,12 @@ function strategyOf(r: GridRow, market: string, markets: Record<string, string>,
   // Geschlecht und Liga als Bedingungen, damit Speichern und Baukasten dieselben Spiele nehmen
   if (o.gender !== "all") rules.push({ formula: `sex == '${o.gender}'` });
   if (o.league !== "all") rules.push({ formula: `league == '${o.league.replace(/'/g, "")}'` });
+  // „ab n Spielen“ als Spielbereich n–99 für Heim- und Gastteam (im Baukasten als Bereich sichtbar und änderbar)
+  if (r.min_games) {
+    for (const side of ["home_games", "away_games"]) {
+      rules.push({ formula: `${side} >= ${r.min_games}` }, { formula: `${side} <= 99` });
+    }
+  }
   const extra = [
     o.gender !== "all" ? GENDER[o.gender] ?? o.gender : "",
     o.league !== "all" ? o.league : "",
@@ -58,7 +64,7 @@ function strategyOf(r: GridRow, market: string, markets: Record<string, string>,
   ].filter(Boolean).map((x) => ` · ${x}`).join("");
   return {
     name: `${m} · ${SIDE[r.side]} ${num(r.odds_low)}–${num(r.odds_high)} · ${line}${r.min_games ? ` · ab ${r.min_games} Sp.` : ""}${extra}`,
-    market, rules, min_games: r.min_games, stake: 1, min_odds: null, max_odds: null,
+    market, rules, min_games: 0, stake: 1, min_odds: null, max_odds: null,
   };
 }
 
