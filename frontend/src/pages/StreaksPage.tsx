@@ -2,6 +2,7 @@ import React, { Fragment, useMemo } from "react";
 import { api, LastGame, OU, StreakAlarm, StreakCounts, StreakLeague, StreakRuns } from "../api";
 import { fmt, pct } from "../labels";
 import { useLoad } from "../useLoad";
+import OverUnderChart from "../components/OverUnderChart";
 import { usePersistentState } from "../usePersistentState";
 
 type Sort = "league" | "current" | "over" | "under";
@@ -262,7 +263,10 @@ export default function StreaksPage() {
                 <StreakCard key={k} r={l} seasons={seasons} onTitle={() => toggle(k)}
                   title={<>{isOpen ? "▾" : "▸"} {l.league} <span className="tag">{l.gender_label}</span></>}
                   sub={`${l.teams.length} Teams · letztes Spiel ${new Date(l.last_game).toLocaleDateString("de-CH")}`}>
-                  {isOpen && <Teams league={l} seasons={seasons} sort={sort} onlyAlarm={onlyAlarm} />}
+                  {isOpen && <>
+                    <OverUnderChart league={l.league} gender={l.gender} seasons={d.data!.seasons} teams={l.teams} excludeErrors={excludeErrors} />
+                    <Teams league={l} seasons={seasons} sort={sort} onlyAlarm={onlyAlarm} />
+                  </>}
                 </StreakCard>
               );
             })}
@@ -291,14 +295,17 @@ export default function StreaksPage() {
                     <Fragment key={k}>
                       <tr className={isOpen ? "selected" : ""}>
                         <td style={{ whiteSpace: "nowrap" }}>
-                          <button className="link-btn" onClick={() => toggle(k)} title="Teams dieser Liga zeigen">{isOpen ? "▾" : "▸"} {l.league}</button>{" "}
+                          <button className="link-btn" onClick={() => toggle(k)} title="Verlauf und Teams dieser Liga zeigen">{isOpen ? "▾" : "▸"} {l.league}</button>{" "}
                           <span className="tag">{l.gender_label}</span>
                           <div className="tiny muted">{l.teams.length} Teams · letztes Spiel {new Date(l.last_game).toLocaleDateString("de-CH")}</div>
                         </td>
                         <RunCells r={l} seasons={seasons} />
                       </tr>
                       {isOpen && (
-                        <tr className="grid-detail-row"><td colSpan={cols}><Teams league={l} seasons={seasons} sort={sort} onlyAlarm={onlyAlarm} /></td></tr>
+                        <tr className="grid-detail-row"><td colSpan={cols}>
+                          <OverUnderChart league={l.league} gender={l.gender} seasons={d.data!.seasons} teams={l.teams} excludeErrors={excludeErrors} />
+                          <Teams league={l} seasons={seasons} sort={sort} onlyAlarm={onlyAlarm} />
+                        </td></tr>
                       )}
                     </Fragment>
                   );

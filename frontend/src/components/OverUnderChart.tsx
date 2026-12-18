@@ -1,0 +1,169 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api, HistoryGame, StreakTeam } from "../api";
+import { fmt } from "../labels";
+import { useLoad } from "../useLoad";
+import { usePersistentState } from "../usePersistentState";
+
+const PAD_L = 40, PAD_R = 12;
+const KIND: Record<string, string> = { O: "Over", U: "Under", P: "Push" };
+const date = (iso: string) => new Date(iso).toLocaleDateString("de-CH", { day: "2-digit", month: "2-digit", year: "2-digit" });
+const num = (x: number) => String(x).replace(".", ",");
+
+type Hover = { i: number; x: number; y: number; w: number } | null;
+
+/** Verlauf einer Liga (oder eines Teams) in einer Saison: jedes Spiel als Balken „Tore minus Over-Linie“
+ *  (nach oben = Over, nach unten = Under) und darunter der laufende Over-Anteil. */
+export default function OverUnderChart({ league, gender, seasons, teams, excludeErrors }: {
+  league: string; gender: string; seasons: string[]; teams: StreakTeam[]; excludeErrors: boolean;
+}) {
+  const key = `streaks.chart.${league}|${gender}`;
+  const [season, setSeason] = usePersistentState<string>(`${key}.season`, seasons[seasons.length - 1] ?? "");
+  const [teamId, setTeamId] = usePersistentState<number | null>(`${key}.team`, null);
+  const d = useLoad(() => api.streakHistory(league, gender, season || null, teamId, excludeErrors), [league, gender, season, teamId, excludeErrors]);
+  const games = d.data?.games ?? [];
+  const allSeasons = d.data?.seasons?.length ? d.data.seasons : seasons;
+  const sortedTeams = useMemo(() => [...teams].sort((a, b) => a.team.localeCompare(b.team)), [teams]);
+
+  const sum = useMemo(() => {
+    const over = games.filter((g) => g.outcome === "O").length, under = games.filter((g) => g.outcome === "U").length;
+    const avg = (f: (g: HistoryGame) => number) => (games.length ? games.reduce((s, g) => s + f(g), 0) / games.length : null);
+    return { over, under, push: games.length - over - under, share: over + under ? over / (over + under) : null,
+      goals: avg((g) => g.goals), line: avg((g) => g.line), diff: avg((g) => g.diff) };
+  }, [games]);
+
+  return (
+    <div className="ou-chart">
+      <div className="row" style={{ gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 6 }}>
+        <b>Verlauf Over/Under</b>
+        <label className="small">Saison <select value={season} onChange={(e) => setSeason(e.target.value)}>
+          <option value="">alle</option>
+          {allSeasons.map((s) => <option key={s} value={s}>{s}</option>)}
+        </select></label>
+        <label className="small">Team <select value={teamId ?? ""} onChange={(e) => setTeamId(e.target.value ? Number(e.target.value) : null)}>
+          <option value="">ganze Liga</option>
+          {sortedTeams.map((t) => <option key={t.team_id} value={t.team_id}>{t.team}</option>)}
+        </select></label>
+        {games.length > 0 && (
+          <span className="small muted">
+            {games.length} Spiele · <span className="ou-lean-O">{sum.over} Over</span> · <span className="ou-lean-U">{sum.under} Under</span>
+            {sum.push ? ` · ${sum.push} Push` : ""} · <b>{sum.share === null ? "–" : `${Math.round(sum.share * 100)} % Over`}</b>
+            {" "}· Ø {fmt(sum.goals, 1)} Tore bei Ø Linie {fmt(sum.line, 1)} ({sum.diff !== null && sum.diff >= 0 ? "+" : ""}{fmt(sum.diff, 1)})
+          </span>
+        )}
+      </div>
+      {d.error && <div className="error">{d.error}</div>}
+      {d.loading && !d.data && <div className="muted small">Lade Verlauf …</div>}
+      {d.data && !games.length && <div className="muted small">Keine beendeten Spiele mit Over-Linie in dieser Auswahl.</div>}
+      {games.length > 0 && <Charts games={games} teamView={teamId !== null} />}
+    </div>
+  );
+}
+
+function Charts({ games, teamView }: { games: HistoryGame[]; teamView: boolean }) {
+  const [hover, setHover] = useState<Hover>(null);
+  // Zeichenbreite = tatsächliche Breite, damit Schrift und Balken auf dem Handy nicht winzig werden
+  const ref = useRef<HTMLDivElement>(null);
+  const [W, setW] = useState(820);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setW(Math.max(280, Math.min(980, el.clientWidth))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const n = games.length;
+  const plotW = W - PAD_L - PAD_R;
+  const step = plotW / n;
+  const barW = Math.max(1.5, Math.min(14, step - 2));
+  const xOf = (i: number) => PAD_L + step * i + step / 2;
+
+  // Balken: Tore minus Linie, symmetrische Achse
+  const H1 = 190, top1 = 10, mid = top1 + (H1 - 20) / 2;
+  const maxAbs = Math.max(4, ...games.map((g) => Math.abs(g.diff)));
+  const lim = Math.ceil(maxAbs / 4) * 4;
+  const yDiff = (v: number) => mid - (v / lim) * ((H1 - 20) / 2);
+  const ticks1 = [-lim, -lim / 2, 0, lim / 2, lim];
+
+  // Over-Anteil: laufend über die Auswahl und über die letzten 10 Spiele
+  const H2 = 130, top2 = 8, bottom2 = H2 - 18;
+  const yPct = (v: number) => bottom2 - v * (bottom2 - top2);
+  const share = (part: HistoryGame[]) => {
+    const o = part.filter((g) => g.outcome === "O").length, u = part.filter((g) => g.outcome === "U").length;
+    return o + u ? o / (o + u) : null;
+  };
+  const cum = games.map((_, i) => share(games.slice(0, i + 1)));
+  const roll = games.map((_, i) => (i >= 4 ? share(games.slice(Math.max(0, i - 9), i + 1)) : null));
+  const path = (vals: (number | null)[]) => vals.map((v, i) => (v === null ? "" : `${vals[i - 1] == null ? "M" : "L"}${xOf(i).toFixed(1)},${yPct(v).toFixed(1)}`)).join(" ");
+
+  // Monatsmarken auf der x-Achse (bei vielen Spielen nur jede zweite)
+  const months = useMemo(() => {
+    const out: { i: number; label: string }[] = [];
+    let last = "";
+    games.forEach((g, i) => {
+      const d = new Date(g.date), k = `${d.getFullYear()}-${d.getMonth()}`;
+      if (k !== last) { out.push({ i, label: d.toLocaleDateString("de-CH", { month: "short", year: "2-digit" }) }); last = k; }
+    });
+    const minGap = 46 / step;
+    return out.filter((m, j) => j === 0 || m.i - out[j - 1].i >= minGap);
+  }, [games, step]);
+
+  const g = hover ? games[hover.i] : null;
+  const enter = (i: number) => (e: React.MouseEvent<SVGRectElement>) => {
+    const box = (e.currentTarget.ownerSVGElement as SVGSVGElement).getBoundingClientRect();
+    setHover({ i, x: (xOf(i) / W) * box.width, y: e.clientY - box.top, w: box.width });
+  };
+
+  return (
+    <div className="ou-chart-wrap" ref={ref} onMouseLeave={() => setHover(null)}>
+      <div className="tiny muted">Tore minus Over-Linie je Spiel (▲ Over, ▼ Under)</div>
+      <svg viewBox={`0 0 ${W} ${H1}`} className="ou-svg" role="img" aria-label="Tore minus Over-Linie je Spiel">
+        {ticks1.map((t) => (
+          <g key={t}>
+            <line x1={PAD_L} x2={W - PAD_R} y1={yDiff(t)} y2={yDiff(t)} className={t === 0 ? "ou-axis" : "ou-grid"} />
+            <text x={PAD_L - 6} y={yDiff(t) + 4} className="ou-tick" textAnchor="end">{t > 0 ? `+${t}` : t}</text>
+          </g>
+        ))}
+        {games.map((x, i) => {
+          const y0 = yDiff(0), y1 = yDiff(x.diff);
+          const h = Math.max(1.5, Math.abs(y1 - y0));
+          return <rect key={x.game_id} x={xOf(i) - barW / 2} width={barW} y={x.diff >= 0 ? y0 - h : y0} height={h} rx={Math.min(2, barW / 2)}
+            className={`ou-bar ou-bar-${x.outcome}${hover?.i === i ? " is-hover" : ""}`} />;
+        })}
+        {months.map((m) => <text key={m.i} x={xOf(m.i)} y={H1 - 4} className="ou-tick" textAnchor="start">{m.label}</text>)}
+        {games.map((x, i) => <rect key={`h${x.game_id}`} x={PAD_L + step * i} width={step} y={top1} height={H1 - 20 - top1 + 10}
+          fill="transparent" onMouseEnter={enter(i)} />)}
+      </svg>
+
+      <div className="row tiny muted" style={{ gap: 14, marginTop: 4 }}>
+        <span>Over-Anteil:</span>
+        <span><i className="ou-key ou-key-cum" /> laufend über die Auswahl{teamView ? " (Team)" : ""}</span>
+        <span><i className="ou-key ou-key-roll" /> letzte 10 Spiele</span>
+      </div>
+      <svg viewBox={`0 0 ${W} ${H2}`} className="ou-svg" role="img" aria-label="Laufender Over-Anteil">
+        {[0, 0.25, 0.5, 0.75, 1].map((t) => (
+          <g key={t}>
+            <line x1={PAD_L} x2={W - PAD_R} y1={yPct(t)} y2={yPct(t)} className={t === 0.5 ? "ou-axis ou-half" : "ou-grid"} />
+            <text x={PAD_L - 6} y={yPct(t) + 4} className="ou-tick" textAnchor="end">{Math.round(t * 100)} %</text>
+          </g>
+        ))}
+        <path d={path(roll)} className="ou-line ou-line-roll" />
+        <path d={path(cum)} className="ou-line ou-line-cum" />
+        {hover && cum[hover.i] !== null && <circle cx={xOf(hover.i)} cy={yPct(cum[hover.i]!)} r={4} className="ou-dot-cum" />}
+        {hover && roll[hover.i] != null && <circle cx={xOf(hover.i)} cy={yPct(roll[hover.i]!)} r={4} className="ou-dot-roll" />}
+        {hover && <line x1={xOf(hover.i)} x2={xOf(hover.i)} y1={top2} y2={bottom2} className="ou-cross" />}
+        {games.map((x, i) => <rect key={`h2${x.game_id}`} x={PAD_L + step * i} width={step} y={top2} height={bottom2 - top2}
+          fill="transparent" onMouseEnter={enter(i)} />)}
+      </svg>
+
+      {g && hover && (
+        <div className="ou-tip" style={{ left: Math.max(0, Math.min(hover.w - 244, hover.x > hover.w * 0.6 ? hover.x - 252 : hover.x + 12)), top: hover.y + 12 }}>
+          <div className="tiny muted">{date(g.date)} · Spiel {hover.i + 1} von {games.length}</div>
+          <div><b>{g.opponent ? `${g.home ? "vs" : "@"} ${g.opponent}` : g.match}</b> {g.score}</div>
+          <div>{g.goals} Tore bei Linie {num(g.line)} → <b className={`ou-lean-${g.outcome}`}>{KIND[g.outcome]} ({g.diff >= 0 ? "+" : ""}{num(g.diff)})</b></div>
+          <div className="tiny muted">Over-Anteil laufend {cum[hover.i] === null ? "–" : `${Math.round(cum[hover.i]! * 100)} %`}
+            {roll[hover.i] != null ? ` · letzte 10: ${Math.round(roll[hover.i]! * 100)} %` : ""}</div>
+        </div>
+      )}
+    </div>
+  );
+}

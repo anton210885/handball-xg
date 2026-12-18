@@ -908,6 +908,19 @@ def over_under_streaks(exclude_errors: bool = True, session: Session = Depends(g
     return _round_all(streaks.league_streaks(rows, names), 4)
 
 
+@app.get("/api/streaks/history")
+def over_under_history(league: str, gender: str, season: str | None = None, team_id: int | None = None,
+                       exclude_errors: bool = True, session: Session = Depends(get_session)):
+    """Verlauf einer Liga (bzw. eines Teams darin): jedes Spiel mit Toren gegen die Over-Linie, zeitlich sortiert."""
+    from . import data_checks, streaks
+    rows = feat.cached_all_game_features(session)
+    if exclude_errors:
+        bad = data_checks.error_game_ids(session)
+        rows = [r for r in rows if r["game"].id not in bad]
+    names = {t.id: t.name for t in session.scalars(select(Team))}
+    return _round_all(streaks.league_history(rows, names, league, gender, season or None, team_id), 4)
+
+
 @app.get("/api/strategies")
 def list_strategies(session: Session = Depends(get_session)):
     return [{"id": s.id, "name": s.name, "market": s.market, "rules": s.rules, "min_games": s.min_games, "notes": s.notes,

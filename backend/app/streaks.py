@@ -92,6 +92,34 @@ def _last_game(g, total: int, line: float, start, team_names: dict[int, str], te
     return d
 
 
+def league_history(rows: list[dict], team_names: dict[int, str], league: str, gender: str,
+                   season: str | None = None, team_id: int | None = None) -> dict:
+    """Alle Spiele einer Liga (optional einer Saison bzw. eines Teams) in zeitlicher Folge:
+    Tore, Linie, Tore minus Linie und Over/Under – Grundlage für die Verlaufsgrafik."""
+    games, seasons = [], set()
+    for r in rows:
+        g, f = r["game"], r["features"]
+        comp = g.competition
+        if league_label(comp) != league or comp.gender != gender:
+            continue
+        if team_id is not None and team_id not in (g.home_team_id, g.away_team_id):
+            continue
+        o = outcome(g, f)
+        if o is None:
+            continue
+        seasons.add(comp.season)
+        if season and comp.season != season:
+            continue
+        total = g.home_score + g.away_score
+        d = _last_game(g, total, f["over_line"], g.start_moscow, team_names, team_id)
+        d.update(game_id=g.id, season=comp.season, diff=total - f["over_line"], outcome=o)
+        games.append(d)
+    games.sort(key=lambda x: (x["date"], x["game_id"]))
+    return {"league": league, "gender": gender, "season": season, "team_id": team_id,
+            "team": team_names.get(team_id) if team_id is not None else None,
+            "seasons": sorted(seasons, key=_season_key), "games": games}
+
+
 def league_streaks(rows: list[dict], team_names: dict[int, str], last_n: int = 20) -> dict:
     """Je Liga (mit Geschlecht): Over-Anteil je Saison, Serien über alle Spiele der Liga, und je Team dasselbe."""
     leagues: dict[tuple, list] = defaultdict(list)

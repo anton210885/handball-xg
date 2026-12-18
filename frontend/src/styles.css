@@ -390,3 +390,27 @@ td.ou-lean-U { color: #c26a1b; font-weight: 600; }
 .alarm { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 10px; font-size: 11px; font-weight: 600; white-space: nowrap; }
 .alarm-median { background: #fff4d6; color: #8a5a00; border: 1px solid #f0d58a; }
 .alarm-record { background: #fde2e1; color: #a1261f; border: 1px solid #f3a9a5; }
+
+/* Verlaufsgrafik Over/Under */
+.ou-chart { margin: 6px 0 12px; max-width: 980px; position: sticky; left: 0; }
+.ou-chart-wrap { position: relative; }
+.ou-svg { width: 100%; height: auto; display: block; overflow: visible; }
+.ou-grid { stroke: #e6e8ec; stroke-width: 1; }
+.ou-axis { stroke: #9aa1ab; stroke-width: 1; }
+.ou-half { stroke-dasharray: 4 3; }
+.ou-tick { font-size: 11px; fill: #6b7280; }
+.ou-bar-O { fill: #2f7d4f; }
+.ou-bar-U { fill: #c26a1b; }
+.ou-bar-P { fill: #8a8f98; }
+.ou-bar.is-hover { opacity: .65; }
+.ou-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.ou-line-cum { stroke: #1f2937; }
+.ou-line-roll { stroke: #2458d6; }
+.ou-dot-cum { fill: #1f2937; stroke: #fff; stroke-width: 2; }
+.ou-dot-roll { fill: #2458d6; stroke: #fff; stroke-width: 2; }
+.ou-cross { stroke: #9aa1ab; stroke-width: 1; stroke-dasharray: 3 3; }
+.ou-key { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
+.ou-key-cum { background: #1f2937; }
+.ou-key-roll { background: #2458d6; }
+.ou-tip { position: absolute; z-index: 5; width: 240px; background: #fff; border: 1px solid #dfe3e8; border-radius: 8px;
+  padding: 8px 10px; box-shadow: 0 4px 14px rgba(0,0,0,.12); font-size: 13px; pointer-events: none; }

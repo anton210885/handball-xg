@@ -373,6 +373,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ strategy, competition_ids, exclude_errors: excludeErrors, line_ranges: lineRanges, odds_ranges: oddsRanges, hdp_ranges: hdpRanges }),
     }),
+  streakHistory: (league: string, gender: string, season: string | null, teamId: number | null, excludeErrors = true) =>
+    request<StreakHistory>(`/streaks/history${q({ league, gender, season: season ?? "", team_id: teamId ?? "", exclude_errors: excludeErrors ? "true" : "false" })}`),
   streaks: (excludeErrors = true) => request<StreakResult>(`/streaks${q({ exclude_errors: excludeErrors ? "true" : "false" })}`),
   strategyGrid: (body: GridIn) => request<GridResult>("/strategies/grid", { method: "POST", body: JSON.stringify(body) }),
   strategyGridDetail: (body: GridDetailIn) => request<GridDetail>("/strategies/grid/detail", { method: "POST", body: JSON.stringify(body) }),
@@ -467,4 +469,7 @@ export type StreakRuns = { longest_over: number; longest_under: number;
   total: StreakCounts; seasons: Record<string, StreakCounts> };
 export type StreakTeam = StreakRuns & { team_id: number; team: string };
 export type StreakLeague = StreakRuns & { league: string; gender: string; gender_label: string; teams: StreakTeam[] };
+export type HistoryGame = LastGame & { game_id: number; season: string; diff: number; outcome: OU };
+export type StreakHistory = { league: string; gender: string; season: string | null; team_id: number | null; team: string | null;
+  seasons: string[]; games: HistoryGame[] };
 export type StreakResult = { seasons: string[]; leagues: StreakLeague[] };
