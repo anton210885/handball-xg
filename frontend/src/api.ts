@@ -378,6 +378,8 @@ export const api = {
     request<StreakHistory>(`/streaks/history${q({ league, gender, season: season ?? "", team_id: teamId ?? "", exclude_errors: excludeErrors ? "true" : "false" })}`),
   streaks: (excludeErrors = true) => request<StreakResult>(`/streaks${q({ exclude_errors: excludeErrors ? "true" : "false" })}`),
   strategyGrid: (body: GridIn) => request<GridResult>("/strategies/grid", { method: "POST", body: JSON.stringify(body) }),
+  metricCompare: (body: { competition_ids: number[]; exclude_errors: boolean; market: string; metrics: string[]; min_games: number }) =>
+    request<OuMetricResult>("/strategies/metric-compare", { method: "POST", body: JSON.stringify(body) }),
   strategyGridDetail: (body: GridDetailIn) => request<GridDetail>("/strategies/grid/detail", { method: "POST", body: JSON.stringify(body) }),
   strategyThresholds: (strategy: Strategy, competition_ids: number[], excludeErrors: boolean, testSeason: string | null, minBets: number, focus: string[] = []) =>
     request<ThresholdResult>("/strategies/thresholds", {
@@ -483,3 +485,10 @@ export type ConflictPair = { a: ConflictStrategy; b: ConflictStrategy; games: nu
   upcoming: ConflictGame[]; recent: ConflictGame[] };
 export type ConflictResult = { strategies: number; pairs: ConflictPair[];
   upcoming: (ConflictGame & { pairs: { a: ConflictStrategy; b: ConflictStrategy }[] })[] };
+
+export type MetricCell = { bets: number; wins: number; hit_rate: number | null; profit: number; roi: number | null;
+  threshold: number; games: number; rho: number | null; roi_old: number | null; roi_new: number | null;
+  bets_old: number; bets_new: number; stable: boolean };
+export type MetricLeague = { league: string; gender: string; games: number; over_share: number;
+  base: { bets: number; hit_rate: number | null; roi: number | null }; cells: Record<string, MetricCell> };
+export type OuMetricResult = { market: "over" | "under"; min_games: number; metrics: string[]; leagues: MetricLeague[] };

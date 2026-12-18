@@ -773,6 +773,29 @@ def strategies_grid(body: GridIn, session: Session = Depends(get_session)):
     return _round_all({"market": body.market, "test_season": test_season, "seasons": seasons, "rows": res}, 4)
 
 
+class MetricCompareIn(BaseModel):
+    competition_ids: list[int]
+    exclude_errors: bool = True
+    market: str = Field("over", pattern="^(over|under)$")
+    metrics: list[str] = Field(default_factory=list, max_length=30)
+    min_games: int = Field(5, ge=0, le=50)
+
+
+@app.post("/api/strategies/metric-compare")
+def strategies_metric_compare(body: MetricCompareIn, session: Session = Depends(get_session)):
+    """Over/Under: welche Metrik trennt je Liga am besten (oberes bzw. unteres Drittel, ältere/neuere Hälfte)."""
+    from . import data_checks, metric_compare
+    rows = _selected_rows(session, body.competition_ids)
+    if body.exclude_errors:
+        bad = data_checks.error_game_ids(session)
+        rows = [r for r in rows if r["game"].id not in bad]
+    metrics = body.metrics or metric_compare.DEFAULT_METRICS
+    unknown = [m for m in metrics if m not in KNOWN_NAMES]
+    if unknown:
+        raise HTTPException(422, f"Unbekannte Metrik: {', '.join(unknown)}")
+    return _round_all(metric_compare.compare(rows, body.market, metrics, body.min_games), 4)
+
+
 class GridDetailIn(BaseModel):
     competition_ids: list[int]
     exclude_errors: bool = True

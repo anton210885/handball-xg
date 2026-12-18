@@ -4,6 +4,7 @@ import { api, Stage, Competition, GridDetail, GridResult, GridRow, GridSums, Str
 import { useCompetition } from "../App";
 import { leagueName } from "../analysisFilters";
 import { useGameFilter } from "../components/GameFilter";
+import OuMetricCompare from "../components/OuMetricCompare";
 import { nameLabel, Names } from "../components/ConditionEditor";
 import { parseRanges, rangesText } from "../components/StrategyBreakdown";
 import { fmt, pct } from "../labels";
@@ -632,6 +633,8 @@ export default function AutoStrategiesPage() {
           </table>
         </div>
       )}
+      <OuMetricCompare ids={gameFilter.ids} excludeErrors={gameFilter.excludeErrors} seasons={gameFilter.seasons} names={names}
+        featureKeys={Object.keys(meta.data?.features ?? {})} />
     </>
   );
 }
