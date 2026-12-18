@@ -322,6 +322,7 @@ export const api = {
   telegramRun: () => request<{ picks?: number; daily?: number; results?: number; skipped?: string }>("/telegram/run", { method: "POST" }),
   verifyRefresh: () => request<{ added: number; updated: number; removed: number }>("/verify/refresh", { method: "POST" }),
   verifyDetail: (id: number) => request<VerifyDetail>(`/verify/${id}`),
+  verifyConflicts: () => request<ConflictResult>("/verify/conflicts"),
   verifyGames: (strategyId?: number) => request<VerifyGame[]>(`/verify/games${strategyId ? `?strategy_id=${strategyId}` : ""}`),
   verifyGameMetrics: (gameId: number) => request<VerifyGameMetrics>(`/verify/games/${gameId}`),
   gameLineup: (id: number) => request<{ home: LineupTeam; away: LineupTeam }>(`/games/${id}/lineup`),
@@ -473,3 +474,12 @@ export type HistoryGame = LastGame & { game_id: number; season: string; diff: nu
 export type StreakHistory = { league: string; gender: string; season: string | null; team_id: number | null; team: string | null;
   seasons: string[]; games: HistoryGame[] };
 export type StreakResult = { seasons: string[]; leagues: StreakLeague[] };
+
+export type ConflictStrategy = { id: number; name: string; market: string; light: "green" | "yellow" | "red" | "grey"; roi: number | null; bets: number };
+export type ConflictGame = { game_id: number; start: string; home: string; away: string; league: string | null;
+  finished: boolean; home_score: number | null; away_score: number | null };
+export type ConflictPair = { a: ConflictStrategy; b: ConflictStrategy; games: number; finished: number; open: number;
+  a_wins: number; b_wins: number; neither: number; profit: number; a_bets: number; b_bets: number;
+  upcoming: ConflictGame[]; recent: ConflictGame[] };
+export type ConflictResult = { strategies: number; pairs: ConflictPair[];
+  upcoming: (ConflictGame & { pairs: { a: ConflictStrategy; b: ConflictStrategy }[] })[] };

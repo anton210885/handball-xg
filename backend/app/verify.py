@@ -345,6 +345,11 @@ def start_scheduler(session_factory, every_minutes: float = 20):
                     record_picks(s)
                     from . import telegram
                     telegram.run(s)  # neue Tipps, Übersicht am Morgen, Ergebnisse
+                    try:  # Widerspruchs-Prüfung vorrechnen, damit die Seite sofort lädt
+                        from . import conflicts
+                        conflicts.check(s)
+                    except Exception:
+                        log.exception("Widerspruchs-Prüfung fehlgeschlagen")
             except Exception as ex:
                 log.exception("Verifikator fehlgeschlagen")
                 STATUS["message"] = f"Fehler: {ex}"

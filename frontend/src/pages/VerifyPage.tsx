@@ -4,6 +4,7 @@ import { api, MetricDetails, VerifyRow, VerifyStats } from "../api";
 import ProfitCurve, { Sparkline } from "../components/ProfitCurve";
 import VerifyGames, { GameMetrics } from "../components/VerifyGames";
 import TelegramPanel from "../components/TelegramPanel";
+import ConflictsPanel from "../components/ConflictsPanel";
 import { dateTime, fmt, pct } from "../labels";
 import { useLoad } from "../useLoad";
 
@@ -92,6 +93,8 @@ export default function VerifyPage() {
       </div>
 
       <TelegramPanel />
+
+      <ConflictsPanel />
 
       <div className="panel table-wrap">
         <div className="row" style={{ justifyContent: "space-between", marginBottom: 6 }}>

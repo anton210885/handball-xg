@@ -1027,6 +1027,13 @@ def verify_refresh(session: Session = Depends(get_session)):
     return verify.record_picks(session)
 
 
+@app.get("/api/verify/conflicts")
+def verify_conflicts(session: Session = Depends(get_session)):
+    """Widersprüche: Spiele, auf die zwei aktive Strategien Gegensätzliches tippen (Heim/Auswärts, Over/Under …)."""
+    from . import conflicts
+    return _round_all(conflicts.check(session), 4)
+
+
 @app.get("/api/verify/games")
 def verify_games(strategy_id: int | None = None, session: Session = Depends(get_session)):
     """Beendete Spiele mit abgerechneten Tipps (aller oder einer Strategie)."""
