@@ -164,9 +164,11 @@ function MetricInfluence({ strategy, bets, compIds, excludeErrors, names, origin
       <td className="num muted">{rank ?? "–"}</td>
       <td><b>{nameLabel(m.name, names)}</b> {m.op === ">=" ? "≥" : "≤"} <b>{num(m.value)}</b>
         <div className="tiny muted"><code>{m.formula}</code></div></td>
-      <td className={`num ${tone(m.gain)}`}>{signed(m.gain)}</td>
-      <td className="num"><span className={tone(m.learn.roi)}>{roiText(m.learn.roi)}</span><div className="tiny muted">{m.learn.bets} von {r.base.learn.bets} W.</div></td>
+      <td className={`num ${tone(m.gain)}`} title={`Profit Lern-Saisons mit Bedingung ${signed(m.learn.profit)} − ohne Bedingung ${signed(r.base.learn.profit)}`}>{signed(m.gain)}</td>
+      <td className="num" title={`Profit Lern-Saisons mit Bedingung: ${signed(m.learn.profit)}`}><span className={tone(m.learn.roi)}>{roiText(m.learn.roi)}</span><div className="tiny muted">{m.learn.bets} von {r.base.learn.bets} W.</div></td>
       {r.test_season && <td className="num">{m.test?.bets ? <span className={tone(m.test.roi)}>{roiText(m.test.roi)}</span> : "–"}<div className="tiny muted">{m.test?.bets ?? 0} W.</div></td>}
+      <td className="num" title={`Alle Saisons (Lern + Prüf) mit Bedingung: ${m.total.bets} Wetten, Rendite ${roiText(m.total.roi)}`}>
+        <b className={tone(m.total.profit)}>{signed(m.total.profit)}</b><div className="tiny muted">{roiText(m.total.roi)} · {m.total.bets} W.</div></td>
       <td title={m.light_reason}><span style={{ color: LIGHT[m.light][1], fontSize: 16 }}>{LIGHT[m.light][0]}</span></td>
       <td><button className="secondary small-btn" title="Strategie mit dieser zusätzlichen Bedingung im Baukasten öffnen"
         onClick={() => navigate("/strategien", { state: builderState({ ...strategy, rules: [...strategy.rules, { formula: m.formula }] }, origin) })}>Baukasten</button></td>
@@ -177,22 +179,24 @@ function MetricInfluence({ strategy, bets, compIds, excludeErrors, names, origin
       <h4>Metriken mit dem meisten Einfluss auf den Profit</h4>
       <div className="tiny muted" style={{ marginBottom: 4 }}>
         Je Metrik die beste zusätzliche Bedingung, gesucht auf den Lern-Saisons (mind. {r.min_bets} Wetten)
-        {r.test_season ? `, geprüft auf ${r.test_season}` : ""}. „+ Profit“ = mehr als die Kombination ohne Bedingung
-        ({signed(r.base.learn.profit)} auf {r.base.learn.bets} Wetten). Rang unter {r.tested} Metriken.
+        {r.test_season ? `, geprüft auf ${r.test_season}` : ""}. <b>„+ Profit Lern“</b> = Profit auf den Lern-Saisons mit Bedingung minus ohne Bedingung
+        ({signed(r.base.learn.profit)} auf {r.base.learn.bets} Wetten) – inklusive vermiedener Verluste.
+        <b>„Profit gesamt“</b> = Profit mit Bedingung über alle Saisons (Lern + Prüf); ohne Bedingung {signed(r.base.total.profit)} auf {r.base.total.bets} Wetten.
+        Rang unter {r.tested} Metriken.
       </div>
       <table>
-        <thead><tr><th className="num">Rang</th><th>Bedingung</th><th className="num">+ Profit</th><th className="num">Lern-Saisons</th>
-          {r.test_season && <th className="num">Prüf-Saison</th>}<th>Ampel</th><th></th></tr></thead>
+        <thead><tr><th className="num">Rang</th><th>Bedingung</th><th className="num" title="Mehr Profit auf den Lern-Saisons als ohne die Bedingung">+ Profit Lern</th><th className="num">Lern-Saisons</th>
+          {r.test_season && <th className="num">Prüf-Saison</th>}<th className="num" title="Profit mit Bedingung über alle Saisons">Profit gesamt</th><th>Ampel</th><th></th></tr></thead>
         <tbody>
           {top.map((m, i) => line(m, i + 1))}
           {FOCUS_GROUPS.map(([title, list]) => (
             <Fragment key={title}>
-              <tr className="grid-group"><td colSpan={7}><b>{title}</b> <span className="tiny muted">(Standard-Metriken, immer gezeigt)</span></td></tr>
+              <tr className="grid-group"><td colSpan={8}><b>{title}</b> <span className="tiny muted">(Standard-Metriken, immer gezeigt)</span></td></tr>
               {list.map((n) => {
                 const x = focusBy.get(n);
                 return x?.metric ? line(x.metric, x.rank, `f-${n}`) : (
                   <tr key={`f-${n}`}><td className="num muted">–</td><td>{nameLabel(n, names)} <div className="tiny muted"><code>{n}</code></div></td>
-                    <td colSpan={5} className="muted small">zu wenig Wetten mit diesem Wert oder keine Schwelle sortiert Spiele aus</td></tr>
+                    <td colSpan={6} className="muted small">zu wenig Wetten mit diesem Wert oder keine Schwelle sortiert Spiele aus</td></tr>
                 );
               })}
             </Fragment>
