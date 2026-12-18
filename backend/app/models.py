@@ -86,6 +86,8 @@ class Game(Base):
     home_attacks: Mapped[int | None] = mapped_column(Integer, nullable=True)
     away_attacks: Mapped[int | None] = mapped_column(Integer, nullable=True)
     handballapi_event_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Echte Runde (Spieltag) laut Quelle – koreahandball.com oder HandballAPI; sonst leer
+    round_no: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     competition: Mapped[Competition] = relationship(lazy="joined")
     home_team: Mapped[Team] = relationship(foreign_keys=[home_team_id], lazy="joined")

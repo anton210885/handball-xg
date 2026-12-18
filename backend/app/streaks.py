@@ -92,19 +92,39 @@ def _last_game(g, total: int, line: float, start, team_names: dict[int, str], te
     return d
 
 
-def game_rounds(rows: list[dict]) -> dict[int, int]:
-    """Runde (Spieltag) je beendetem Spiel, aus den Spielen selbst abgeleitet – die Quellen liefern keine Runde.
+def _numbered_rounds(games) -> dict[int, int]:
+    """Spielnummern, die schon Runden sind (Deutschland, Kroatien, Rumänien, EHF: viele Spiele je Nummer).
 
-    Je Wettbewerb zählt jedes Team seine Spiele in zeitlicher Folge; Runde = die höhere der beiden Spielnummern.
-    Ein Nachholspiel zählt so etwa zur Runde, in der es gespielt wird."""
+    In Russland ist die Nummer dagegen je Spiel eindeutig – dort ist sie keine Runde."""
+    by_comp: dict[int, list] = defaultdict(list)
+    for g in games:
+        by_comp[g.competition_id].append(g)
+    out = {}
+    for comp_games in by_comp.values():
+        nums = [getattr(g, "game_number", None) for g in comp_games]
+        if len(comp_games) < 4 or not all(n and str(n).strip().isdigit() for n in nums):
+            continue
+        if len(set(nums)) <= 0.6 * len(nums):
+            out.update({g.id: int(g.game_number) for g in comp_games})
+    return out
+
+
+def game_rounds(rows: list[dict]) -> dict[int, int]:
+    """Runde (Spieltag) je beendetem Spiel.
+
+    Vorrang hat die echte Runde der Quelle (``round_no`` aus koreahandball.com bzw. HandballAPI, sonst
+    eine Spielnummer, die eine Runde ist). Fehlt sie, wird sie abgeleitet: je Wettbewerb zählt jedes Team
+    seine Spiele in zeitlicher Folge; Runde = die höhere der beiden Spielnummern."""
     count: dict[tuple, int] = defaultdict(int)
     out = {}
     finished = sorted((r["game"] for r in rows if r["game"].finished), key=lambda g: (g.start_moscow, g.id))
+    numbered = _numbered_rounds(finished)
     for g in finished:
         h, a = (g.competition_id, g.home_team_id), (g.competition_id, g.away_team_id)
         count[h] += 1
         count[a] += 1
-        out[g.id] = max(count[h], count[a])
+        real = getattr(g, "round_no", None) or numbered.get(g.id)
+        out[g.id] = real or max(count[h], count[a])
     return out
 
 

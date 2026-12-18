@@ -94,3 +94,18 @@ def test_game_rounds_with_postponed_game():
     # Runde 1: 1–2, 3–4; Runde 2: 1–3 (2–4 verschoben); Runde 3: 1–4, 2–3; Nachholspiel 2–4
     rows = [g(1, 0, 1, 2), g(2, 0, 3, 4), g(3, 7, 1, 3), g(4, 14, 1, 4), g(5, 14, 2, 3), g(6, 16, 2, 4)]
     assert game_rounds(rows) == {1: 1, 2: 1, 3: 2, 4: 3, 5: 3, 6: 3}
+
+
+def test_game_rounds_prefer_real_rounds():
+    """Echte Runde (round_no) vor Spielnummer-Runde vor abgeleiteter Runde; eindeutige Spielnummern sind keine Runden."""
+    from app.streaks import game_rounds
+    def g(gid, comp, day, h, a, num=None, rnd=None):
+        return {"game": NS(id=gid, competition_id=comp, home_team_id=h, away_team_id=a, finished=True, game_number=num,
+                           round_no=rnd, start_moscow=datetime(2026, 1, 1) + timedelta(days=day))}
+    rows = [
+        # Wettbewerb 1: Spielnummer = Runde (je zwei Spiele pro Nummer)
+        g(1, 1, 0, 1, 2, "1"), g(2, 1, 0, 3, 4, "1"), g(3, 1, 7, 1, 3, "2"), g(4, 1, 7, 2, 4, "2"),
+        # Wettbewerb 2: Spielnummer je Spiel eindeutig (Russland) – abgeleitet, außer die echte Runde ist da
+        g(5, 2, 0, 5, 6, "001"), g(6, 2, 0, 7, 8, "002"), g(7, 2, 7, 5, 7, "003", rnd=4), g(8, 2, 7, 6, 8, "004"),
+    ]
+    assert game_rounds(rows) == {1: 1, 2: 1, 3: 2, 4: 2, 5: 1, 6: 1, 7: 4, 8: 2}
