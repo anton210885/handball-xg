@@ -155,8 +155,8 @@ def test_lineups_are_backfilled_newest_first_and_keep_a_reserve(tmp_path, monkey
         assert result["report"] == {"geladen": 2} and result["offen"] == 2
         stat = s.get(AggregateStat, (4, True))
         assert (stat.shots, stat.goals) == (33, 30) and s.get(Game, 4).stats_imported
-        assert s.get(ApiUsage, ("handballapi_remaining", datetime.utcnow().strftime("%Y-%m"))).calls == 5
-        # Nächster Lauf im selben Monat fragt gar nicht erst
+        assert s.get(ApiUsage, ("handballapi_remaining", datetime.utcnow().strftime("%Y-%m-%d"))).calls == 5
+        # Nächster Lauf am selben Tag fragt gar nicht erst
         later = Client()
         assert romania_import.backfill_lineups(s, later, reserve=5)["report"] == {} and later.calls == []
     engine.dispose()

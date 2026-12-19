@@ -93,6 +93,20 @@ def run_once(session: Session) -> str:
         log.exception("HBL-Import fehlgeschlagen")
         new_hbl = 0
         parts.append(f"Deutschland (HBL): Fehler ({ex})")
+    new_hapi = 0
+    try:
+        # Tägliche HandballAPI-Warteschlange (z. B. 2. Bundesliga Frauen): lädt bis kurz vor dem Tageslimit
+        from . import hapi_queue
+        if hapi_queue._LOCK.acquire(blocking=False):
+            try:
+                hq = hapi_queue.run(session, reserve=5)
+            finally:
+                hapi_queue._LOCK.release()
+            new_hapi = hq["lineups"]
+            if hq["calls"]:
+                parts.append(f"HandballAPI: {hapi_queue.summary(hq)}")
+    except Exception:
+        log.exception("HandballAPI-Warteschlange fehlgeschlagen")
     try:
         # Spielerstatistik älterer rumänischer Spiele, solange das HandballAPI-Kontingent reicht (5 Abfragen bleiben übrig)
         lineups = backfill_lineups(session, reserve=5)
@@ -100,7 +114,7 @@ def run_once(session: Session) -> str:
             parts.append(f"Rumänien Spielerstatistik: {lineups['report']['geladen']} nachgeladen, {lineups['offen']} offen")
     except Exception:
         log.exception("Nachladen der Spielerstatistik fehlgeschlagen")
-    if new_korea or new_romania or new_croatia or new_hbl:
+    if new_korea or new_romania or new_croatia or new_hbl or new_hapi:
         xg.recompute_all(session)
     return "; ".join(parts)
 

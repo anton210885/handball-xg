@@ -292,6 +292,21 @@ const q = (params: Record<string, string | number | undefined | null>) => {
   return str ? `?${str}` : "";
 };
 
+export type HapiQueueComp = {
+  id: number; name: string; country: string | null; league: string | null; gender: string; season: string;
+  tournament_id: number; season_id: number | null; auto: boolean;
+  games: number; finished: number; with_shots: number; from_api: number; open: number;
+  schedule_done: boolean; pages: number; last_refresh: string | null;
+};
+export type HapiQueue = {
+  day: string; remaining: number | null; limit: number;
+  status: { running: boolean; last_run: string | null; message: string | null };
+  competitions: HapiQueueComp[];
+  per_day: { day: string; season: number; upcoming: number; lineups: number }[];
+  recent: { at: string; kind: string; result: string | null; game_id: number | null; competition: string | null;
+    match: string | null; score: string | null; date: string | null }[];
+};
+
 export const api = {
   competitions: () => request<Competition[]>("/competitions"),
   coverage: () => request<Coverage[]>("/coverage"),
@@ -323,6 +338,14 @@ export const api = {
   verifyRefresh: () => request<{ added: number; updated: number; removed: number }>("/verify/refresh", { method: "POST" }),
   verifyDetail: (id: number) => request<VerifyDetail>(`/verify/${id}`),
   verifyConflicts: () => request<ConflictResult>("/verify/conflicts"),
+  hapiQueue: () => request<HapiQueue>("/handballapi/queue"),
+  hapiQueueToggle: (id: number, auto: boolean) =>
+    request(`/handballapi/queue/${id}`, { method: "POST", body: JSON.stringify({ auto }) }),
+  hapiQueueAdd: (body: { tournament_id: number; season_id: number; season: string; country: string; league: string; gender: string }) =>
+    request<{ ok: boolean; competition_id: number }>("/handballapi/queue", { method: "POST", body: JSON.stringify(body) }),
+  hapiQueueRun: () => request<{ ok: boolean }>("/handballapi/queue-run", { method: "POST" }),
+  hapiSeasons: (tournamentId: number) =>
+    request<{ seasons: { id: number; name: string | null; year: string | null }[]; remaining: number | null }>(`/handballapi/seasons/${tournamentId}`),
   verifyGames: (strategyId?: number) => request<VerifyGame[]>(`/verify/games${strategyId ? `?strategy_id=${strategyId}` : ""}`),
   verifyGameMetrics: (gameId: number) => request<VerifyGameMetrics>(`/verify/games/${gameId}`),
   gameLineup: (id: number) => request<{ home: LineupTeam; away: LineupTeam }>(`/games/${id}/lineup`),

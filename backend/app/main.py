@@ -4,6 +4,7 @@ Start: ``start.vbs`` (ohne Fenster) oder ``uvicorn app.main:app --port 8011`` im
 from __future__ import annotations
 
 import mimetypes
+import re
 import threading
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
@@ -532,6 +533,64 @@ def hapi_seasons(tournament_id: int):
     seasons = client.seasons(tournament_id)
     return {"seasons": [{"id": s["id"], "name": s.get("name"), "year": s.get("year")} for s in seasons],
             "remaining": client.remaining, "limit": client.limit}
+
+
+class HapiQueueIn(BaseModel):
+    auto: bool
+
+
+class HapiQueueAddIn(BaseModel):
+    tournament_id: int
+    season_id: int
+    season: str
+    country: str
+    league: str
+    gender: str
+
+
+@app.get("/api/handballapi/queue")
+def hapi_queue_overview(session: Session = Depends(get_session)):
+    from . import hapi_queue
+    return hapi_queue.overview(session)
+
+
+@app.post("/api/handballapi/queue/{competition_id}")
+def hapi_queue_toggle(competition_id: int, body: HapiQueueIn, session: Session = Depends(get_session)):
+    from . import hapi_queue
+    comp = session.get(Competition, competition_id) or _404()
+    if body.auto and (reason := hapi_queue.can_queue(comp)):
+        raise HTTPException(400, reason)
+    comp.handballapi_auto = body.auto
+    session.commit()
+    return {"ok": True}
+
+
+@app.post("/api/handballapi/queue")
+def hapi_queue_add(body: HapiQueueAddIn, session: Session = Depends(get_session)):
+    """Neue Saison einer HandballAPI-Liga anlegen (oder die vorhandene) und in die Warteschlange stellen."""
+    from . import hapi_queue
+    from .unified_import import competition
+    if body.gender not in ("men", "women") or not re.fullmatch(r"\d{2}/\d{2}", body.season):
+        raise HTTPException(400, "Saison im Format 25/26 und Geschlecht men/women angeben")
+    comp = competition(session, body.country, body.league, body.gender, body.season, "handballapi", body.tournament_id)
+    if comp.handballapi_season_id not in (None, body.season_id):
+        raise HTTPException(400, f"{comp.name} {comp.season} hat schon die HandballAPI-Saison {comp.handballapi_season_id}")
+    comp.handballapi_tournament_id, comp.handballapi_season_id = body.tournament_id, body.season_id
+    if reason := hapi_queue.can_queue(comp):
+        raise HTTPException(400, reason)
+    comp.handballapi_auto = True
+    session.commit()
+    return {"ok": True, "competition_id": comp.id}
+
+
+@app.post("/api/handballapi/queue-run")
+def hapi_queue_run():
+    from . import hapi_queue
+    if auto_import.STATUS["running"]:
+        raise HTTPException(409, "Der automatische Import läuft gerade – bitte später nochmal")
+    if not hapi_queue.run_in_background(SessionLocal):
+        raise HTTPException(409, "Die Warteschlange läuft schon")
+    return {"ok": True}
 
 
 class OddsFetchIn(BaseModel):

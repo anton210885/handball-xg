@@ -3,6 +3,7 @@ import { api } from "../api";
 import { useCompetition } from "../App";
 import { useLoad } from "../useLoad";
 import ShotCoverageTable from "../components/ShotCoverageTable";
+import HandballApiQueue from "../components/HandballApiQueue";
 
 const when = (iso: string | null) => (iso ? new Date(iso + "Z").toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }) : "–");
 
@@ -105,6 +106,8 @@ export default function ImportPage() {
       )}
 
       <ShotCoverageTable />
+
+      <HandballApiQueue />
 
       <div className="panel table-wrap">
         <h2>Wettbewerbe</h2>

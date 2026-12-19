@@ -32,6 +32,7 @@ class HandballApiClient:
         )
         self.remaining: int | None = None
         self.limit: int | None = None
+        self.reset_at: datetime | None = None  # wann das Kontingent laut RapidAPI wieder voll ist (UTC)
 
     def _get(self, path: str) -> dict | None:
         r = self._http.get(path)
@@ -39,6 +40,9 @@ class HandballApiClient:
         lim = r.headers.get("x-ratelimit-requests-limit")
         self.remaining = int(rem) if rem else self.remaining
         self.limit = int(lim) if lim else self.limit
+        reset = r.headers.get("x-ratelimit-requests-reset")
+        if reset and reset.isdigit():
+            self.reset_at = datetime.utcnow() + timedelta(seconds=int(reset))
         if r.status_code == 429:
             raise QuotaError("Abfrage-Kontingent der HandballAPI aufgebraucht")
         if r.status_code == 204:
@@ -139,3 +143,42 @@ def match_event(game_start_moscow: datetime, home_names: list[str], away_names: 
         if score > best_score:
             best, best_score = e, score
     return best, best_score
+
+
+# ---------- Tageskontingent ----------
+# Das Gratis-Abo erlaubt 50 Abfragen pro Tag. Den letzten bekannten Rest speichern wir je UTC-Tag,
+# damit ein Lauf ohne Abfrage weiß, ob heute noch etwas geht – am nächsten Tag gilt der Zähler nicht mehr.
+DAILY_LIMIT = 50
+QUOTA_PROVIDER = "handballapi_remaining"
+RESET_PROVIDER = "handballapi_reset"  # „calls“ = Zeitpunkt (Unix-Sekunden, UTC), ab dem das Kontingent wieder voll ist
+
+
+def quota_day(now: datetime | None = None) -> str:
+    return (now or datetime.utcnow()).strftime("%Y-%m-%d")
+
+
+def known_remaining(session, now: datetime | None = None) -> int | None:
+    """Letzter bekannter Rest – None, wenn unbekannt oder das Kontingent inzwischen zurückgesetzt wurde."""
+    from ..models import ApiUsage
+    now = now or datetime.utcnow()
+    row = session.get(ApiUsage, (QUOTA_PROVIDER, quota_day(now)))
+    if row is None:
+        return None
+    reset = session.get(ApiUsage, (RESET_PROVIDER, quota_day(now)))
+    if reset is not None and now.timestamp() >= reset.calls:
+        return None  # RapidAPI hat das Tageskontingent seither erneuert
+    return row.calls
+
+
+def save_remaining(session, remaining: int | None, now: datetime | None = None, reset_at: datetime | None = None):
+    from ..models import ApiUsage
+    if remaining is None:
+        return
+    now = now or datetime.utcnow()
+    for provider, value in ((QUOTA_PROVIDER, remaining), (RESET_PROVIDER, int(reset_at.timestamp()) if reset_at else None)):
+        if value is None:
+            continue
+        key = (provider, quota_day(now))
+        row = session.get(ApiUsage, key) or ApiUsage(provider=key[0], month=key[1], calls=value)
+        row.calls = value
+        session.add(row)

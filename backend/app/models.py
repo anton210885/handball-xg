@@ -25,6 +25,8 @@ class Competition(Base):
     # Vorsaison: ihre Spiele fließen gewichtet in die Team-Merkmale ein, solange ein Team erst wenige Spiele hat
     previous_competition_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     last_import: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # In der täglichen HandballAPI-Warteschlange: Spielplan und Spielerstatistik werden nach und nach geladen
+    handballapi_auto: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
 
 
 class Team(Base):
@@ -198,8 +200,21 @@ class SourceRecord(Base):
     status: Mapped[str] = mapped_column(String)
 
 
+class HandballApiCall(Base):
+    """Protokoll jeder HandballAPI-Abfrage der Warteschlange – zeigt, welche Spiele von dort geladen wurden."""
+
+    __tablename__ = "handballapi_calls"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    at: Mapped[datetime] = mapped_column(DateTime)
+    kind: Mapped[str] = mapped_column(String)  # season | upcoming | lineups
+    path: Mapped[str] = mapped_column(String)
+    competition_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    game_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    result: Mapped[str | None] = mapped_column(String, nullable=True)  # z. B. „30 Spiele“, „Würfe 41:38“, „ohne Daten“
+
+
 class ApiUsage(Base):
-    """Abfragen je Anbieter und Monat – damit kostenlose Kontingente nicht überschritten werden."""
+    """Abfragen je Anbieter und Monat (bzw. Tag, „month“ = „2026-12-19“) – damit kostenlose Kontingente nicht überschritten werden."""
 
     __tablename__ = "api_usage"
     provider: Mapped[str] = mapped_column(String, primary_key=True)
