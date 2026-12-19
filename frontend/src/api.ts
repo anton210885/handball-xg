@@ -307,6 +307,10 @@ export type HapiQueue = {
     match: string | null; score: string | null; date: string | null }[];
 };
 
+export type TelegramStrategy = {
+  id: number; name: string; market: string; light: string; roi: number | null; bets: number; selected: boolean; sent: boolean;
+};
+
 export const api = {
   competitions: () => request<Competition[]>("/competitions"),
   coverage: () => request<Coverage[]>("/coverage"),
@@ -331,7 +335,11 @@ export const api = {
   games: (competition_id?: number, status?: string) => request<Game[]>(`/games${q({ competition_id, status })}`),
   gamesExportUrl: (competition_id?: number, stage?: string) => `/api/games/export.xlsx${q({ competition_id, stage })}`,
   verifyOverview: () => request<{ status: { last_run: string | null; message: string | null }; strategies: VerifyRow[] }>("/verify"),
-  telegramStatus: () => request<{ token: boolean; chat: boolean; lights: string[]; daily_hour: number; last_run: string | null; message: string | null }>("/telegram"),
+  telegramStatus: () => request<{ token: boolean; chat: boolean; lights: string[]; daily_hour: number; mode: "lights" | "selected"; selected: number;
+    last_run: string | null; message: string | null }>("/telegram"),
+  telegramStrategies: () => request<{ mode: "lights" | "selected"; lights: string[]; strategies: TelegramStrategy[] }>("/telegram/strategies"),
+  telegramSetStrategies: (mode: "lights" | "selected", ids: number[]) =>
+    request<{ ok: boolean }>("/telegram/strategies", { method: "PUT", body: JSON.stringify({ mode, ids }) }),
   telegramConnect: () => request<{ chat: string }>("/telegram/connect", { method: "POST" }),
   telegramTest: () => request<{ ok: boolean }>("/telegram/test", { method: "POST" }),
   telegramRun: () => request<{ picks?: number; daily?: number; results?: number; skipped?: string }>("/telegram/run", { method: "POST" }),

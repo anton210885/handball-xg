@@ -53,7 +53,7 @@ export default function ConflictsPanel() {
       </div>
       <div className="row" style={{ gap: 12, alignItems: "center", marginBottom: 8 }}>
         <label className="small">
-          <input type="checkbox" checked={onlyLit} onChange={(e) => setOnlyLit(e.target.checked)} /> nur Strategien mit grüner oder gelber Ampel (die auch per Telegram kommen)
+          <input type="checkbox" checked={onlyLit} onChange={(e) => setOnlyLit(e.target.checked)} /> nur Strategien mit grüner oder gelber Ampel
         </label>
         {res.loading && <span className="small muted">Prüfe alle Strategien … (beim ersten Mal bis zu einer Minute)</span>}
         {res.error && <span className="small neg">Fehler: {res.error}</span>}

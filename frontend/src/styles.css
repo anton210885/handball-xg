@@ -414,3 +414,24 @@ td.ou-lean-U { color: #c26a1b; font-weight: 600; }
 .ou-key-roll { background: #2458d6; }
 .ou-tip { position: absolute; z-index: 5; width: 240px; background: #fff; border: 1px solid #dfe3e8; border-radius: 8px;
   padding: 8px 10px; box-shadow: 0 4px 14px rgba(0,0,0,.12); font-size: 13px; pointer-events: none; }
+
+/* Prognosen: Umschalter, Karten fürs Handy, Ansicht nach Strategie */
+.seg { display: inline-flex; gap: 0; }
+.seg button { border-radius: 0; }
+.seg button:first-child { border-radius: 6px 0 0 6px; }
+.seg button:last-child { border-radius: 0 6px 6px 0; }
+.tip-line { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 3px 0; color: inherit;
+  font: inherit; cursor: pointer; }
+.tip-line:hover b { text-decoration: underline; }
+td .tip-line { white-space: nowrap; }
+td .tip-line { padding: 1px 0; }
+.game-card { border-top: 1px solid var(--border); padding: 10px 0; }
+.game-card:first-child { border-top: 0; padding-top: 0; }
+.game-card.has-tip { border-left: 3px solid var(--good); padding-left: 8px; margin-left: -11px; }
+.game-card .tip-line { padding: 4px 0; }
+.card-stats { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin-top: 4px; }
+.strat-group { padding-bottom: 6px; }
+.strat-head { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 0 0 6px; color: inherit;
+  font: inherit; cursor: pointer; border-bottom: 1px solid var(--border); }
+.strat-tip { padding: 8px 0; border-bottom: 1px solid var(--border); }
+.strat-tip:last-child { border-bottom: 0; }

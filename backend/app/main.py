@@ -944,6 +944,28 @@ def telegram_status(session: Session = Depends(get_session)):
     return telegram.status(session)
 
 
+class TelegramSelectionIn(BaseModel):
+    mode: str
+    ids: list[int] = []
+
+
+@app.get("/api/telegram/strategies")
+def telegram_strategies(session: Session = Depends(get_session)):
+    from . import telegram
+    return telegram.strategy_choices(session)
+
+
+@app.put("/api/telegram/strategies")
+def telegram_set_strategies(body: TelegramSelectionIn, session: Session = Depends(get_session)):
+    """Modus „lights“ (nach Ampel) oder „selected“ (nur die angehakten Strategien)."""
+    from . import telegram
+    try:
+        telegram.set_selection(session, body.mode, body.ids)
+    except ValueError as ex:
+        raise HTTPException(400, str(ex))
+    return {"ok": True}
+
+
 @app.post("/api/telegram/connect")
 def telegram_connect(session: Session = Depends(get_session)):
     """Chat-ID aus der letzten Nachricht an den Bot übernehmen und eine Bestätigung schicken."""
@@ -1147,13 +1169,15 @@ def predictions(competition_id: int | None = None, days: int | None = Query(defa
         rows = [r for r in feat.cached_all_game_features(session) if today <= r["game"].start_moscow < end]
     else:
         rows = feat.all_game_features(session, competition_id)
+    from .verify import _snapshot as verify_snapshot
     strats = session.scalars(select(Strategy).where(Strategy.archived.isnot(True))).all()
     sums = _xg_sums(session)
     out = []
     for r in rows:
         if r["game"].finished:
             continue
-        hits = [{"id": s.id, "name": s.name, "market": s.market}
+        hits = [{"id": s.id, "name": s.name, "market": s.market,
+                 **dict(zip(("line", "odds"), verify_snapshot(s.market, r["features"])))}
                 for s in strats if strategies.strategy_matches(s, r["features"])]
         out.append({**game_dict(r["game"], sums, r["features"]), "strategies": hits})
     return out

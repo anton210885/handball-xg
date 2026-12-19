@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, Game, Line } from "../api";
+import { api, Competition, Game, Line, TelegramStrategy } from "../api";
 import { useCompetition } from "../App";
 import { leagueName } from "../analysisFilters";
 import { fmt } from "../labels";
 import { useLoad } from "../useLoad";
+import { usePersistentState } from "../usePersistentState";
 import StageTag from "../components/StageTag";
 import StrategyPopup from "../components/StrategyPopup";
 
@@ -17,8 +18,16 @@ const SOURCE: Record<string, string> = {
 };
 const DAYS = 3;  // heute, morgen, übermorgen
 const DAY_NAMES = ["Heute", "Morgen", "Übermorgen"];
+const MARKET: Record<string, string> = { over: "Over", under: "Under", home: "Heimsieg", draw: "Unentschieden", away: "Auswärtssieg",
+  hdp_home: "Handicap Heim", hdp_away: "Handicap Gast" };
+const LIGHT_ORDER: Record<string, number> = { green: 0, yellow: 1, red: 2, grey: 3 };
+const LIGHT_COLOR: Record<string, string> = { green: "var(--good)", yellow: "#d4a017", red: "var(--bad)", grey: "var(--muted)" };
+const LIGHT_NAME: Record<string, string> = { green: "grün", yellow: "gelb", red: "rot", grey: "grau" };
 
-type PredGame = Game & { strategies: { id: number; name: string; market: string }[] };
+type Hit = { id: number; name: string; market: string; line: number | null; odds: number | null };
+type PredGame = Game & { strategies: Hit[] };
+type Light = TelegramStrategy | undefined;
+type LightFilter = "all" | "lit" | "telegram";
 
 /** Quelle und Stand der Quoten als Tooltip. */
 function lineTitle(line: Line | null) {
@@ -38,110 +47,241 @@ function dayTitle(day: string, index: number) {
   return `${DAY_NAMES[index] ?? date} · ${date}`;
 }
 
+/** „Over 58,5 @ 1,85“, „Heimsieg @ 1,45“, „Handicap Heim −3,5 @ 1,90“ */
+function betText(h: Hit) {
+  let s = MARKET[h.market] ?? h.market;
+  if (h.line !== null && h.line !== undefined) s += ` ${h.market.startsWith("hdp") && h.line > 0 ? "+" : ""}${fmt(h.line)}`;
+  return h.odds ? `${s} @ ${fmt(h.odds, 2)}` : s;
+}
+
+const signed = (v: number | null | undefined) => (v === null || v === undefined ? "–" : (v > 0 ? "+" : "") + fmt(v));
+const sign = (v: number | null | undefined) => (v && v > 0 ? "pos" : v && v < 0 ? "neg" : "");
+const league = (c: Competition | undefined) => (c ? `${leagueName(c)} · ${c.gender === "women" ? "Frauen" : "Männer"}` : "");
+
+function Dot({ light }: { light: Light }) {
+  if (!light) return <span className="muted">●</span>;
+  return <span style={{ color: LIGHT_COLOR[light.light] }} title={`Ampel ${LIGHT_NAME[light.light] ?? light.light}`}>●</span>;
+}
+
 export default function PredictionsPage() {
   const { competitions } = useCompetition();
   const { data, error, loading } = useLoad(() => api.predictions(undefined, DAYS), []);
-  const [day, setDay] = useState<string | null>(null);
+  // Ampeln und Telegram-Auswahl kommen getrennt – die Seite erscheint, bevor sie berechnet sind
+  const lightsRes = useLoad(() => api.telegramStrategies(), []);
+  const [day, setDay] = usePersistentState<string | null>("pred.day", null);
+  const [view, setView] = usePersistentState<"games" | "strategies">("pred.view", "games");
+  const [onlyTips, setOnlyTips] = usePersistentState("pred.onlyTips", false);
+  const [lightFilter, setLightFilter] = usePersistentState<LightFilter>("pred.lights", "all");
   const [strategyId, setStrategyId] = useState<number | null>(null);
+
   const days = Array.from({ length: DAYS }, (_, i) => moscowDay(i));
+  const activeDay = day && days.includes(day) ? day : null;  // gespeicherter Tag kann veraltet sein
   const comp = Object.fromEntries(competitions.map((c) => [c.id, c]));
-  const games = (data ?? []) as PredGame[];
+  const lights = useMemo(() => Object.fromEntries((lightsRes.data?.strategies ?? []).map((s) => [s.id, s])), [lightsRes.data]);
+  const keep = (h: Hit) => {
+    const l = lights[h.id];
+    if (lightFilter === "lit") return !!l && (l.light === "green" || l.light === "yellow");
+    if (lightFilter === "telegram") return !!l?.sent;
+    return true;
+  };
+  const games = ((data ?? []) as PredGame[]).map((g) => ({ ...g, strategies: g.strategies.filter(keep)
+    .sort((a, b) => (LIGHT_ORDER[lights[a.id]?.light ?? "grey"] ?? 9) - (LIGHT_ORDER[lights[b.id]?.light ?? "grey"] ?? 9)) }));
   const byDay = days.map((d) => games.filter((g) => g.start.slice(0, 10) === d));
-  const shownDays = days.map((d, i) => ({ d, i, list: byDay[i] })).filter((x) => !day || x.d === day);
+  const inDays = games.filter((g) => !activeDay || g.start.slice(0, 10) === activeDay);
+  const withTips = inDays.filter((g) => g.strategies.length).length;
+  const shownDays = days.map((d, i) => ({ d, i, list: byDay[i].filter((g) => !onlyTips || g.strategies.length) }))
+    .filter((x) => !activeDay || x.d === activeDay);
 
   return (
     <>
       <div className="topbar">
         <h1>Prognosen</h1>
-        <span className="muted small">
+        <span className="muted small hide-m">
           Alle offenen Spiele von heute, morgen und übermorgen (Moskauer Zeit), alle Ligen · Werte aus den bisherigen Spielen beider Teams ·
           Maus über eine Quote zeigt Quelle und Stand
         </span>
       </div>
-      <div className="row" style={{ marginBottom: 12 }}>
-        <button className={day === null ? "" : "secondary"} onClick={() => setDay(null)}>Alle 3 Tage ({games.length})</button>
+      <div className="seg" style={{ marginBottom: 8 }}>
+        <button className={view === "games" ? "" : "secondary"} onClick={() => setView("games")}>Spiele</button>
+        <button className={view === "strategies" ? "" : "secondary"} onClick={() => setView("strategies")}>Strategien</button>
+      </div>
+      <div className="row" style={{ marginBottom: 8, flexWrap: "wrap", gap: 6 }}>
+        <button className={activeDay === null ? "" : "secondary"} onClick={() => setDay(null)}>Alle ({games.length})</button>
         {days.map((d, i) => (
-          <button key={d} className={day === d ? "" : "secondary"} onClick={() => setDay(d)}>{DAY_NAMES[i]} ({byDay[i].length})</button>
+          <button key={d} className={activeDay === d ? "" : "secondary"} onClick={() => setDay(d)}>{DAY_NAMES[i]} ({byDay[i].length})</button>
         ))}
+      </div>
+      <div className="row small" style={{ marginBottom: 12, flexWrap: "wrap", gap: 12, alignItems: "center" }}>
+        {view === "games" && (
+          <label><input type="checkbox" checked={onlyTips} onChange={(e) => setOnlyTips(e.target.checked)} /> nur Spiele mit Tipp ({withTips})</label>
+        )}
+        <label>
+          Strategien:{" "}
+          <select value={lightFilter} onChange={(e) => setLightFilter(e.target.value as LightFilter)}>
+            <option value="all">alle</option>
+            <option value="lit">nur grün/gelb</option>
+            <option value="telegram">nur die per Telegram</option>
+          </select>
+        </label>
+        {lightsRes.loading && <span className="muted">Ampeln werden berechnet …</span>}
       </div>
       {error && <div className="error">{error}</div>}
       {loading && <div className="muted">Lade …</div>}
       {!loading && !error && games.length === 0 && (
         <div className="note">Keine offenen Spiele in den nächsten drei Tagen. Spielpläne kommen über „Daten-Import“.</div>
       )}
-      {!loading && shownDays.map(({ d, i, list }) => (
+
+      {!loading && view === "strategies" && (
+        <StrategyView games={inDays} days={days} comp={comp} lights={lights} onStrategy={setStrategyId} />
+      )}
+
+      {!loading && view === "games" && shownDays.map(({ d, i, list }) => (
         <div key={d} className="panel table-wrap">
           <h2>{dayTitle(d, i)} <span className="muted small">– {list.length} {list.length === 1 ? "Spiel" : "Spiele"}</span></h2>
-          {list.length === 0 ? <div className="small muted">Keine offenen Spiele.</div> : (
-            <table>
-              <thead>
-                <tr>
-                  <th className="hide-m">Zeit</th>
-                  <th className="hide-m">Liga</th>
-                  <th>Spiel</th>
-                  <th className="num">erw. Heim</th>
-                  <th className="num">erw. Gast</th>
-                  <th className="num">erw. gesamt</th>
-                  <th className="num">Over-Linie</th>
-                  <th className="num">Differenz</th>
-                  <th className="num">Over</th>
-                  <th className="num">Under</th>
-                  <th className="num">1</th>
-                  <th className="num">X</th>
-                  <th className="num">2</th>
-                  <th className="num">Handicap</th>
-                  <th>Strategien</th>
-                </tr>
-              </thead>
-              <tbody>
-                {list.map((g) => {
-                  const diff = g.features?.pred_total_minus_line;
-                  const line = g.line;
-                  const c = comp[g.competition_id];
-                  // Over/Under-Quote nur zusammen mit einer Linie zeigen (sonst ist es der Platzhalter 1,80)
-                  const hasLine = line?.over_line !== null && line?.over_line !== undefined;
-                  const odds = (v: number | null | undefined) => (
-                    <td className="num" title={lineTitle(line)}>{v ? fmt(v, 2) : "–"}</td>
-                  );
-                  return (
-                    <tr key={g.id}>
-                      <td className="hide-m">{g.start.slice(11, 16)}</td>
-                      <td className="small hide-m">{c ? <>{leagueName(c)}<div className="muted">{c.gender === "women" ? "Frauen" : "Männer"}</div></> : "–"}</td>
-                      <td>
-                        <Link to={`/spiele/${g.id}`}>{g.home.name} – {g.away.name}</Link>
-                        <StageTag game={g} />
-                        <div className="show-m muted tiny">{g.start.slice(11, 16)}{c ? ` · ${leagueName(c)} · ${c.gender === "women" ? "Frauen" : "Männer"}` : ""}</div>
-                      </td>
-                      <td className="num">{fmt(g.features?.pred_home)}</td>
-                      <td className="num">{fmt(g.features?.pred_away)}</td>
-                      <td className="num"><b>{fmt(g.features?.pred_total)}</b></td>
-                      <td className="num">{fmt(g.line?.over_line)}</td>
-                      <td className={`num ${diff && diff > 0 ? "pos" : diff && diff < 0 ? "neg" : ""}`}>
-                        {diff !== undefined && diff !== null ? (diff > 0 ? "+" : "") + fmt(diff) : "–"}
-                      </td>
-                      {odds(hasLine ? line?.odds_over : null)}
-                      {odds(hasLine ? line?.odds_under : null)}
-                      {odds(line?.odds_home)}
-                      {odds(line?.odds_draw)}
-                      {odds(line?.odds_away)}
-                      <td className="num" title={lineTitle(line)}>
-                        {line?.hdp_line !== null && line?.hdp_line !== undefined ? (line.hdp_line > 0 ? "+" : "") + fmt(line.hdp_line) : "–"}
-                      </td>
-                      <td>
-                        {g.strategies.map((s) => (
-                          <button key={s.id} className="tag good tag-btn" title="Ergebnisse dieser Strategie anzeigen"
-                            onClick={() => setStrategyId(s.id)}>{s.name || s.market}</button>
-                        ))}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+          {list.length === 0 ? <div className="small muted">{onlyTips ? "Keine Tipps." : "Keine offenen Spiele."}</div> : (
+            <>
+              <div className="show-m">
+                {list.map((g) => <GameCard key={g.id} g={g} c={comp[g.competition_id]} lights={lights} onStrategy={setStrategyId} />)}
+              </div>
+              <GameTable list={list} comp={comp} lights={lights} onStrategy={setStrategyId} />
+            </>
           )}
         </div>
       ))}
       {strategyId !== null && <StrategyPopup id={strategyId} onClose={() => setStrategyId(null)} />}
+    </>
+  );
+}
+
+/** Ein Tipp: Ampel, Wette, Strategie – Tippen öffnet die Ergebnisse der Strategie. */
+function TipLine({ h, light, onStrategy, showName = true }: { h: Hit; light: Light; onStrategy: (id: number) => void; showName?: boolean }) {
+  return (
+    <button className="tip-line" onClick={() => onStrategy(h.id)} title={`#${h.id} ${h.name} – Ergebnisse dieser Strategie anzeigen`}>
+      <Dot light={light} /> <b>{betText(h)}</b>
+      {light?.sent && <span title="kommt per Telegram"> 📨</span>}
+      <span className="muted tiny tip-name"> #{h.id}{showName ? ` ${h.name}` : ""}</span>
+    </button>
+  );
+}
+
+function GameCard({ g, c, lights, onStrategy }: { g: PredGame; c: Competition | undefined; lights: Record<number, TelegramStrategy>; onStrategy: (id: number) => void }) {
+  const f = g.features;
+  const line = g.line;
+  const hasLine = line?.over_line !== null && line?.over_line !== undefined;
+  return (
+    <div className={"game-card" + (g.strategies.length ? " has-tip" : "")}>
+      <div className="muted tiny">{g.start.slice(11, 16)} · {league(c)}</div>
+      <div><Link to={`/spiele/${g.id}`}><b>{g.home.name} – {g.away.name}</b></Link> <StageTag game={g} /></div>
+      {g.strategies.map((h) => <TipLine key={h.id} h={h} light={lights[h.id]} onStrategy={onStrategy} />)}
+      <div className="card-stats small">
+        <span>erw. <b>{fmt(f?.pred_total)}</b> Tore{hasLine && <> · Linie {fmt(line?.over_line)} <b className={sign(f?.pred_total_minus_line)}>{signed(f?.pred_total_minus_line)}</b></>}</span>
+        <span className="muted">{fmt(f?.pred_home)} : {fmt(f?.pred_away)}</span>
+      </div>
+      {line && (
+        <div className="card-stats tiny muted">
+          {hasLine && <span>O {fmt(line.odds_over, 2)} · U {fmt(line.odds_under, 2)}</span>}
+          {line.odds_home && <span>1 {fmt(line.odds_home, 2)} · X {fmt(line.odds_draw, 2)} · 2 {fmt(line.odds_away, 2)}</span>}
+          {line.hdp_line !== null && line.hdp_line !== undefined && <span>HC {signed(line.hdp_line)}</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function GameTable({ list, comp, lights, onStrategy }: { list: PredGame[]; comp: Record<number, Competition>; lights: Record<number, TelegramStrategy>; onStrategy: (id: number) => void }) {
+  return (
+    <table className="hide-m">
+      <thead>
+        <tr>
+          <th>Zeit</th><th>Liga</th><th>Spiel</th>
+          <th className="num">erw. Heim</th><th className="num">erw. Gast</th><th className="num">erw. gesamt</th>
+          <th className="num">Over-Linie</th><th className="num">Differenz</th>
+          <th className="num">Over</th><th className="num">Under</th><th className="num">1</th><th className="num">X</th><th className="num">2</th>
+          <th className="num">Handicap</th><th>Strategien</th>
+        </tr>
+      </thead>
+      <tbody>
+        {list.map((g) => {
+          const diff = g.features?.pred_total_minus_line;
+          const line = g.line;
+          const c = comp[g.competition_id];
+          // Over/Under-Quote nur zusammen mit einer Linie zeigen (sonst ist es der Platzhalter 1,80)
+          const hasLine = line?.over_line !== null && line?.over_line !== undefined;
+          const odds = (v: number | null | undefined) => <td className="num" title={lineTitle(line)}>{v ? fmt(v, 2) : "–"}</td>;
+          return (
+            <tr key={g.id}>
+              <td>{g.start.slice(11, 16)}</td>
+              <td className="small">{c ? <>{leagueName(c)}<div className="muted">{c.gender === "women" ? "Frauen" : "Männer"}</div></> : "–"}</td>
+              <td><Link to={`/spiele/${g.id}`}>{g.home.name} – {g.away.name}</Link> <StageTag game={g} /></td>
+              <td className="num">{fmt(g.features?.pred_home)}</td>
+              <td className="num">{fmt(g.features?.pred_away)}</td>
+              <td className="num"><b>{fmt(g.features?.pred_total)}</b></td>
+              <td className="num">{fmt(line?.over_line)}</td>
+              <td className={`num ${sign(diff)}`}>{signed(diff)}</td>
+              {odds(hasLine ? line?.odds_over : null)}
+              {odds(hasLine ? line?.odds_under : null)}
+              {odds(line?.odds_home)}
+              {odds(line?.odds_draw)}
+              {odds(line?.odds_away)}
+              <td className="num" title={lineTitle(line)}>{line?.hdp_line !== null && line?.hdp_line !== undefined ? signed(line.hdp_line) : "–"}</td>
+              <td>
+                {g.strategies.map((h) => <TipLine key={h.id} h={h} light={lights[h.id]} onStrategy={onStrategy} showName={false} />)}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+/** Je Strategie ihre Tipps der gewählten Tage – sortiert nach Ampel, dann nach Anzahl Tipps. */
+function StrategyView({ games, days, comp, lights, onStrategy }: {
+  games: PredGame[]; days: string[]; comp: Record<number, Competition>; lights: Record<number, TelegramStrategy>; onStrategy: (id: number) => void;
+}) {
+  const groups = new Map<number, { hit: Hit; tips: { g: PredGame; h: Hit }[] }>();
+  for (const g of games) {
+    for (const h of g.strategies) {
+      const grp = groups.get(h.id) ?? { hit: h, tips: [] };
+      grp.tips.push({ g, h });
+      groups.set(h.id, grp);
+    }
+  }
+  const list = [...groups.values()].sort((a, b) =>
+    (LIGHT_ORDER[lights[a.hit.id]?.light ?? "grey"] ?? 9) - (LIGHT_ORDER[lights[b.hit.id]?.light ?? "grey"] ?? 9)
+    || b.tips.length - a.tips.length || a.hit.id - b.hit.id);
+  if (!list.length) return <div className="note">Keine Strategie hat in diesem Zeitraum einen Tipp.</div>;
+  const dayName = (iso: string) => DAY_NAMES[days.indexOf(iso.slice(0, 10))] ?? iso.slice(0, 10);
+  return (
+    <>
+      {list.map(({ hit, tips }) => {
+        const l = lights[hit.id];
+        return (
+          <div key={hit.id} className="panel strat-group">
+            <button className="strat-head" onClick={() => onStrategy(hit.id)} title="Ergebnisse dieser Strategie anzeigen">
+              <Dot light={l} /> <b>#{hit.id} {hit.name}</b>
+              <div className="muted tiny">
+                {MARKET[hit.market] ?? hit.market}
+                {l && <> · Ampel {LIGHT_NAME[l.light] ?? l.light}{l.roi !== null && <> · ROI <span className={sign(l.roi)}>{(l.roi * 100).toFixed(1)} %</span></>} · {l.bets} Wetten</>}
+                {l?.sent && " · 📨 Telegram"}
+                {" · "}{tips.length} {tips.length === 1 ? "Tipp" : "Tipps"}
+              </div>
+            </button>
+            {tips.map(({ g, h }) => (
+              <div key={g.id} className="strat-tip">
+                <div className="muted tiny">{dayName(g.start)} {g.start.slice(11, 16)} · {league(comp[g.competition_id])}</div>
+                <div><Link to={`/spiele/${g.id}`}>{g.home.name} – {g.away.name}</Link></div>
+                <div className="small">
+                  <b>{betText(h)}</b>
+                  {g.features?.pred_total !== undefined && g.features?.pred_total !== null && (
+                    <span className="muted"> · erw. {fmt(g.features.pred_total)} Tore{g.line?.over_line != null && <> ({signed(g.features.pred_total_minus_line)})</>}</span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        );
+      })}
     </>
   );
 }

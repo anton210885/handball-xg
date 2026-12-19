@@ -56,6 +56,42 @@ def configured(session: Session) -> bool:
     return bool(token() and chat_id(session))
 
 
+# ---------- Welche Strategien ----------
+# „lights“: alle Strategien mit passender Ampel (TELEGRAM_LIGHTS, Standard grün und gelb).
+# „selected“: nur die von Hand angehakten Strategien, egal welche Ampel.
+MODE_KEY, SELECTED_KEY = "telegram_mode", "telegram_strategies"
+
+
+def selection(session: Session) -> tuple[str, set[int]]:
+    mode = session.get(AppSetting, MODE_KEY)
+    ids = session.get(AppSetting, SELECTED_KEY)
+    chosen = {int(x) for x in (ids.value if ids and ids.value else "").split(",") if x.strip().isdigit()}
+    return (mode.value if mode and mode.value in ("lights", "selected") else "lights"), chosen
+
+
+def set_selection(session: Session, mode: str, ids: list[int]):
+    if mode not in ("lights", "selected"):
+        raise ValueError("Modus muss lights oder selected sein")
+    for key, value in ((MODE_KEY, mode), (SELECTED_KEY, ",".join(str(i) for i in sorted(set(ids))))):
+        row = session.get(AppSetting, key) or AppSetting(key=key, value="")
+        row.value = value
+        session.add(row)
+    session.commit()
+
+
+def strategy_choices(session: Session) -> dict:
+    """Alle aktiven Strategien mit Ampel und ob sie derzeit per Telegram kommen."""
+    ctx = Context(session)
+    out = []
+    for s in session.scalars(select(Strategy).where(Strategy.archived.is_not(True))):
+        lt = ctx.light(s)
+        out.append({"id": s.id, "name": s.name, "market": s.market, "light": lt["light"], "roi": lt["roi"], "bets": lt["bets"],
+                    "selected": s.id in ctx.selected, "sent": _visible(ctx, s)})
+    order = {"green": 0, "yellow": 1, "red": 2, "grey": 3}
+    out.sort(key=lambda r: (order.get(r["light"], 9), r["market"], r["name"]))
+    return {"mode": ctx.mode, "lights": sorted(LIGHTS), "strategies": out}
+
+
 # ---------- Zeit ----------
 
 def _last_sunday(year: int, month: int) -> datetime:
@@ -112,8 +148,9 @@ def connect(session: Session) -> dict:
 
 
 def status(session: Session) -> dict:
+    mode, chosen = selection(session)
     return {"token": bool(token()), "chat": bool(chat_id(session)), "lights": sorted(LIGHTS), "daily_hour": DAILY_HOUR,
-            **STATUS}
+            "mode": mode, "selected": len(chosen), **STATUS}
 
 
 # ---------- Inhalte ----------
@@ -182,6 +219,14 @@ def bahigo_url(game: Game) -> str:
     return f"{BAHIGO_URL}/#de/sports/search/{quote(bahigo_term(game.home_team.name, game.away_team.name))}"
 
 
+_LIGHT_CACHE: dict = {}
+
+
+def _strategy_sig(s: Strategy) -> str:
+    import json
+    return json.dumps([s.id, s.market, s.rules, s.min_games, s.min_odds, s.max_odds, s.stake], sort_keys=True, default=str)
+
+
 class Context:
     """Ampeln, Prognosen und Serien – einmal je Lauf berechnet."""
 
@@ -197,6 +242,11 @@ class Context:
         self.test_season = seasons[-1] if len(seasons) > 1 else None
         self._lights: dict[int, dict] = {}
         self._session = session
+        from .features import _fingerprint
+        self.fingerprint = _fingerprint(session)
+        if len(_LIGHT_CACHE) > 5000:  # alte Spielstände wegräumen
+            _LIGHT_CACHE.clear()
+        self.mode, self.selected = selection(session)
         self.team_names = {t.id: t.name for t in session.scalars(select(Team))}
         self._streaks = None
         self._streaks_mod = streaks
@@ -204,12 +254,16 @@ class Context:
     def light(self, s: Strategy) -> dict:
         from . import strategies
         if s.id not in self._lights:
-            try:
-                r = strategies.backtest(s, self.rows)
-                rated = strategies.rate(r["details"], r["stake"], self.test_season)
-                self._lights[s.id] = {"light": rated["light"], "roi": rated["total"]["roi"], "bets": rated["total"]["bets"]}
-            except Exception:
-                self._lights[s.id] = {"light": "grey", "roi": None, "bets": 0}
+            # Über Läufe hinweg zwischengespeichert, solange sich weder Spieldaten noch die Strategie ändern
+            key = (self.fingerprint, _strategy_sig(s))
+            if key not in _LIGHT_CACHE:
+                try:
+                    r = strategies.backtest(s, self.rows)
+                    rated = strategies.rate(r["details"], r["stake"], self.test_season)
+                    _LIGHT_CACHE[key] = {"light": rated["light"], "roi": rated["total"]["roi"], "bets": rated["total"]["bets"]}
+                except Exception:
+                    _LIGHT_CACHE[key] = {"light": "grey", "roi": None, "bets": 0}
+            self._lights[s.id] = _LIGHT_CACHE[key]
         return self._lights[s.id]
 
     def streak_block(self, game: Game) -> list[str]:
@@ -304,6 +358,8 @@ def streak_lines(lg: dict, home_id: int, away_id: int, team_names: dict[int, str
 
 
 def _visible(ctx: Context, strategy: Strategy) -> bool:
+    if getattr(ctx, "mode", "lights") == "selected":
+        return strategy.id in ctx.selected
     return "all" in LIGHTS or ctx.light(strategy)["light"] in LIGHTS
 
 

@@ -12,6 +12,7 @@ from app.models import Competition, Game, Strategy, StrategyPick, Team
 class FakeContext:
     def __init__(self, session):
         self.games = [g for g in session.query(Game).all() if not g.finished]
+        self.mode, self.selected = telegram.selection(session)
 
     def light(self, s):
         return {"light": {1: "green", 2: "red", 3: "yellow"}[s.id], "roi": 0.081, "bets": 64}
@@ -127,3 +128,17 @@ def test_bahigo_search_term():
     assert telegram.translit("Чеховские медведи") == "Chekhovskie medvedi"
     assert telegram.bahigo_term("HC Dinamo Bucuresti", "CSM Constanta") == "Constanta"
     assert telegram.bahigo_term("HSC 2000 Coburg", "Dessau-Roßlauer HV 06") == "Rosslauer"
+
+
+def test_only_selected_strategies(db):
+    """Modus „selected“: nur die angehakten Strategien – auch eine rote, und eine grüne nicht."""
+    assert telegram.selection(db) == ("lights", set())
+    telegram.set_selection(db, "selected", [2, 3])
+    out = []
+    assert telegram.notify(db, datetime(2026, 12, 17, 5), sender=out.append)["picks"] == 1
+    assert "#2 OVER rot" in out[0] and "#3 OVER gelb" in out[0] and "#1" not in out[0]
+    # Zurück auf Ampel: die Auswahl bleibt gespeichert
+    telegram.set_selection(db, "lights", [2, 3])
+    assert telegram.selection(db) == ("lights", {2, 3})
+    with pytest.raises(ValueError):
+        telegram.set_selection(db, "alle", [])
