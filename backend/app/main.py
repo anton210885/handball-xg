@@ -1172,6 +1172,9 @@ def predictions(competition_id: int | None = None, days: int | None = Query(defa
     from .verify import _snapshot as verify_snapshot
     strats = session.scalars(select(Strategy).where(Strategy.archived.isnot(True))).all()
     sums = _xg_sums(session)
+    all_rows = feat.cached_all_game_features(session)
+    medians = goal_medians(all_rows, {r["game"].competition_id for r in rows})
+    streak_of = game_streaks(all_rows, {t.id: t.name for t in session.scalars(select(Team))})
     out = []
     for r in rows:
         if r["game"].finished:
@@ -1179,8 +1182,71 @@ def predictions(competition_id: int | None = None, days: int | None = Query(defa
         hits = [{"id": s.id, "name": s.name, "market": s.market,
                  **dict(zip(("line", "odds"), verify_snapshot(s.market, r["features"])))}
                 for s in strats if strategies.strategy_matches(s, r["features"])]
-        out.append({**game_dict(r["game"], sums, r["features"]), "strategies": hits})
+        out.append({**game_dict(r["game"], sums, r["features"]), "strategies": hits,
+                    "medians": medians_for(medians, r["game"]), "streaks": streak_of(r["game"])})
     return out
+
+
+def compact_streak(r: dict, season: str | None) -> dict:
+    """Over/Under-Serie für die Prognose: aktuelle Serie, letzte 10, Over-Anteil der Saison, Rekorde, Alarm."""
+    last = r["last"][-10:]
+    sc = (r.get("seasons") or {}).get(season) if season else None
+    return {"kind": r["current"].get("kind"), "length": r["current"].get("length", 0), "last": last,
+            "over10": last.count("O"), "season_over": sc.get("over_pct") if sc else None,
+            "longest_over": r["longest_over"], "longest_under": r["longest_under"],
+            "median_over": r.get("median_over"), "median_under": r.get("median_under"), "alarm": r.get("alarm")}
+
+
+def game_streaks(rows: list[dict], team_names: dict[int, str]):
+    """Liefert eine Funktion Spiel → Serien von Liga, Heim- und Gastteam (wie im Telegram-Tipp)."""
+    from . import streaks
+    from .pregame import league_label
+    res = streaks.league_streaks(rows, team_names)
+    season = res["seasons"][-1] if res["seasons"] else None
+    leagues = {(lg["league"], lg["gender"]): lg for lg in res["leagues"]}
+
+    def of(game) -> dict | None:
+        lg = leagues.get((league_label(game.competition), game.competition.gender)) if game.competition else None
+        if not lg:
+            return None
+        teams = {t["team_id"]: t for t in lg["teams"]}
+        return {"season": season, "league": compact_streak(lg, season),
+                "home": compact_streak(teams[game.home_team_id], season) if game.home_team_id in teams else None,
+                "away": compact_streak(teams[game.away_team_id], season) if game.away_team_id in teams else None}
+    return of
+
+
+def goal_medians(rows: list[dict], competition_ids: set[int]) -> dict:
+    """Je Wettbewerb (Saison) und Team: erzielte Tore und Gesamttore aller beendeten Spiele."""
+    out: dict = defaultdict(lambda: defaultdict(lambda: {"scored": [], "totals": []}))
+    for r in rows:
+        g = r["game"]
+        if not g.finished or g.competition_id not in competition_ids or g.home_score is None or g.away_score is None:
+            continue
+        total = g.home_score + g.away_score
+        for tid, scored in ((g.home_team_id, g.home_score), (g.away_team_id, g.away_score)):
+            out[g.competition_id][tid]["scored"].append(scored)
+            out[g.competition_id][tid]["totals"].append(total)
+    return out
+
+
+def medians_for(medians: dict, game) -> dict | None:
+    """Median, Minimum und Maximum der erzielten Tore von Heim- und Gastteam und der Gesamttore in ihren Spielen dieser Saison."""
+    from statistics import median
+    comp = medians.get(game.competition_id) or {}
+    h, a = comp.get(game.home_team_id), comp.get(game.away_team_id)
+    if not h and not a:
+        return None
+    totals = (h["totals"] if h else []) + (a["totals"] if a else [])
+
+    def stats(key, values):
+        return {key: median(values), f"{key}_min": min(values), f"{key}_max": max(values)} if values else \
+            {key: None, f"{key}_min": None, f"{key}_max": None}
+    return {
+        **stats("home", h["scored"] if h else []), **stats("away", a["scored"] if a else []), **stats("total", totals),
+        "home_total": median(h["totals"]) if h else None, "away_total": median(a["totals"]) if a else None,
+        "home_games": len(h["scored"]) if h else 0, "away_games": len(a["scored"]) if a else 0,
+    }
 
 
 class AnalysisIn(StrategyIn):

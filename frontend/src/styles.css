@@ -435,3 +435,9 @@ td .tip-line { padding: 1px 0; }
   font: inherit; cursor: pointer; border-bottom: 1px solid var(--border); }
 .strat-tip { padding: 8px 0; border-bottom: 1px solid var(--border); }
 .strat-tip:last-child { border-bottom: 0; }
+.streak-block { margin-top: 4px; display: grid; gap: 2px; }
+.streak-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
+.streak-label { min-width: 26px; color: var(--muted); }
+.streak-cur { min-width: 44px; }
+.ou-dot.ou-mini { width: 11px; height: 11px; line-height: 11px; font-size: 7px; margin-right: 0; border-radius: 2px; }
+.strat-head .tiny { margin-top: 2px; }

@@ -109,3 +109,17 @@ def test_game_rounds_prefer_real_rounds():
         g(5, 2, 0, 5, 6, "001"), g(6, 2, 0, 7, 8, "002"), g(7, 2, 7, 5, 7, "003", rnd=4), g(8, 2, 7, 6, 8, "004"),
     ]
     assert game_rounds(rows) == {1: 1, 2: 1, 3: 2, 4: 2, 5: 1, 6: 1, 7: 4, 8: 2}
+
+
+def test_goal_medians_for_prediction():
+    from app.main import goal_medians, medians_for
+    def g(gid, h, a, hs, as_, comp=1, finished=True):
+        return {"game": NS(id=gid, competition_id=comp, home_team_id=h, away_team_id=a, home_score=hs, away_score=as_, finished=finished)}
+    rows = [g(1, 1, 2, 30, 28), g(2, 1, 3, 26, 24), g(3, 2, 3, 33, 31), g(4, 1, 2, 40, 40, comp=2)]
+    m = goal_medians(rows, {1})
+    upcoming = NS(competition_id=1, home_team_id=1, away_team_id=2)
+    # Team 1: 30, 26 → 28; Team 2: 28, 33 → 30,5; Gesamt: Spiele von 1 (58, 50) und 2 (58, 64) → 58
+    assert medians_for(m, upcoming) == {"home": 28, "home_min": 26, "home_max": 30, "away": 30.5, "away_min": 28, "away_max": 33,
+                                        "total": 58, "total_min": 50, "total_max": 64,
+                                        "home_total": 54, "away_total": 61, "home_games": 2, "away_games": 2}
+    assert medians_for(m, NS(competition_id=2, home_team_id=1, away_team_id=2)) is None
