@@ -6,6 +6,7 @@ import { leagueName } from "../analysisFilters";
 import { fmt } from "../labels";
 import { useLoad } from "../useLoad";
 import { usePersistentState } from "../usePersistentState";
+import { MissingLinesNotice } from "../components/MissingLines";
 import StageTag from "../components/StageTag";
 import StrategyPopup from "../components/StrategyPopup";
 
@@ -169,6 +170,7 @@ export default function PredictionsPage() {
           Maus über eine Quote zeigt Quelle und Stand
         </span>
       </div>
+      <MissingLinesNotice />
       <div className="seg" style={{ marginBottom: 8 }}>
         <button className={view === "games" ? "" : "secondary"} onClick={() => setView("games")}>Spiele</button>
         <button className={view === "strategies" ? "" : "secondary"} onClick={() => setView("strategies")}>Strategien</button>

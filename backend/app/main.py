@@ -460,6 +460,23 @@ def oddsportal_list(body: OddsportalListIn, session: Session = Depends(get_sessi
     return {"rows": oddsportal_import.list_status(session, body.rows)}
 
 
+@app.get("/api/lines/missing")
+def lines_missing(session: Session = Depends(get_session)):
+    """Spiele ohne Over-Linie (ohne Kroatien): kommende der nächsten 2 Tage und beendete der letzten 30 Tage."""
+    from . import missing_lines
+    from .pregame import league_label
+    now_msk = datetime.utcnow() + timedelta(hours=3)
+
+    def row(g: Game) -> dict:
+        ln = g.line
+        return {"id": g.id, "start": g.start_moscow.isoformat(), "home": g.home_team.name, "away": g.away_team.name,
+                "league": league_label(g.competition), "gender": g.competition.gender, "finished": g.finished,
+                "home_score": g.home_score, "away_score": g.away_score,
+                "odds_home": ln.odds_home if ln else None, "odds_draw": ln.odds_draw if ln else None, "odds_away": ln.odds_away if ln else None}
+    return {"upcoming": [row(g) for g in missing_lines.upcoming(session, now_msk)],
+            "recent": [row(g) for g in missing_lines.recent(session, now_msk)]}
+
+
 @app.put("/api/games/{game_id}/line")
 def set_line(game_id: int, body: LineIn, session: Session = Depends(get_session)):
     g = session.get(Game, game_id) or _404()

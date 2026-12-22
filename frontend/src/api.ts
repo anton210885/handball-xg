@@ -342,7 +342,7 @@ export const api = {
     request<{ ok: boolean }>("/telegram/strategies", { method: "PUT", body: JSON.stringify({ mode, ids }) }),
   telegramConnect: () => request<{ chat: string }>("/telegram/connect", { method: "POST" }),
   telegramTest: () => request<{ ok: boolean }>("/telegram/test", { method: "POST" }),
-  telegramRun: () => request<{ picks?: number; daily?: number; results?: number; skipped?: string }>("/telegram/run", { method: "POST" }),
+  telegramRun: () => request<{ picks?: number; daily?: number; missing?: number; results?: number; skipped?: string }>("/telegram/run", { method: "POST" }),
   verifyRefresh: () => request<{ added: number; updated: number; removed: number }>("/verify/refresh", { method: "POST" }),
   verifyDetail: (id: number) => request<VerifyDetail>(`/verify/${id}`),
   verifyConflicts: () => request<ConflictResult>("/verify/conflicts"),
@@ -358,6 +358,7 @@ export const api = {
   verifyGameMetrics: (gameId: number) => request<VerifyGameMetrics>(`/verify/games/${gameId}`),
   gameLineup: (id: number) => request<{ home: LineupTeam; away: LineupTeam }>(`/games/${id}/lineup`),
   game: (id: number) => request<GameDetail>(`/games/${id}`),
+  missingLines: () => request<{ upcoming: MissingLine[]; recent: MissingLine[] }>("/lines/missing"),
   setLine: (id: number, line: Partial<Line>) => request(`/games/${id}/line`, { method: "PUT", body: JSON.stringify(line) }),
   deleteGames: (ids: number[]) =>
     request<{ deleted: number }>("/games/delete", { method: "POST", body: JSON.stringify({ ids }) }),
@@ -493,6 +494,9 @@ export type VerifyGameMetrics = {
 
 export type OU = "O" | "U" | "P";
 export type StreakCounts = { games: number; over: number; under: number; push: number; over_pct: number | null; avg_total: number | null; avg_line: number | null };
+/** Spiel ohne Over-Linie (Kroatien ausgenommen) */
+export type MissingLine = { id: number; start: string; home: string; away: string; league: string; gender: string; finished: boolean;
+  home_score: number | null; away_score: number | null; odds_home: number | null; odds_draw: number | null; odds_away: number | null };
 export type LastGame = { goals: number; line: number | null; date: string; score: string; match: string; opponent?: string; home?: boolean };
 export type StreakAlarm = { level: "median" | "record"; kind: OU; length: number; ref: number; median: number; record?: number };
 export type StreakRuns = { longest_over: number; longest_under: number;

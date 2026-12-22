@@ -393,6 +393,16 @@ def daily_message(items: list[tuple[Game, list[tuple[StrategyPick, Strategy]]]],
     return "\n".join(lines)
 
 
+def missing_message(games: list[Game]) -> str:
+    """Kommende Spiele ohne Over-Linie: bitte von Hand eintragen."""
+    lines = [f"✏️ <b>Over-Linie fehlt</b> ({len(games)})", "OddsPapi hat bisher keine Linie geliefert – bitte von Hand eintragen:", ""]
+    for g in games:
+        lines.append(f"{_when(g)} <b>{html.escape(g.home_team.name)} – {html.escape(g.away_team.name)}</b>")
+        lines.append(f'   {html.escape(_league(g))} · <a href="{bahigo_url(g)}">Bahigo</a>')
+    lines += ["", f'🔗 <a href="{APP_URL}/linien">Linie eintragen</a>']
+    return "\n".join(lines)
+
+
 def result_message(game: Game, picks: list[tuple[StrategyPick, Strategy]]) -> str:
     from .verify import settle_pick
     total = (game.home_score or 0) + (game.away_score or 0)
@@ -478,6 +488,16 @@ def notify(session: Session, now_utc: datetime | None = None, sender=None) -> di
             sender(alarm_message(items, local))
             sent["alarms"] = len(items)
         _mark(session, alarm_key)
+    # 2c. Am Morgen: Spiele bis Ende morgen ohne Over-Linie (Korea spielt vor 8 Uhr, darum schon am Vortag)
+    missing_key = f"missing:{local:%Y-%m-%d}"
+    if local.hour >= DAILY_HOUR and not _sent(session, missing_key):
+        from . import missing_lines
+        end = local.date() + timedelta(days=1)
+        games_missing = [g for g in missing_lines.upcoming(session, now_msk) if kickoff_swiss(g).date() <= end]
+        if games_missing:
+            sender(missing_message(games_missing))
+            sent["missing"] = len(games_missing)
+        _mark(session, missing_key)
     # 3. Ergebnisse – nur für Spiele, zu denen ein Tipp verschickt wurde
     for gid, picks in by_game.items():
         g = games[gid]

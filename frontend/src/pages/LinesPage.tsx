@@ -6,6 +6,7 @@ import { useLoad } from "../useLoad";
 import CoverageTable from "../components/CoverageTable";
 import PasteOddsDialog from "../components/PasteOddsDialog";
 import OddsportalBookmarklet from "../components/OddsportalBookmarklet";
+import MissingLines from "../components/MissingLines";
 import StageTag, { STAGE_FILTER } from "../components/StageTag";
 
 // Filter für fehlende Quoten
@@ -159,6 +160,7 @@ export default function LinesPage() {
         </div>
       </div>
       {error && <div className="error">{error}</div>}
+      <MissingLines onSaved={reload} />
       <div className="note small">
         Werte eintippen, mit Enter oder Klick daneben wird gespeichert. Für die russische Superliga liefert die HandballAPI
         keine Quoten – hier also von Hand eintragen. Für Backtests braucht ein beendetes Spiel mindestens eine Over-Linie.

@@ -444,3 +444,13 @@ td .tip-line { padding: 1px 0; }
 /* Spiel ohne Over-Linie: Umriss statt Fläche, damit es nicht wie ein Push aussieht */
 .ou-dot.ou-N { background: transparent; color: var(--muted, #6b7280); box-shadow: inset 0 0 0 1px #b4b9c1; }
 .ou-bar-N { fill: #c3c8d0; }
+/* Fehlende Over-Linien */
+.note.warn { background: #fdf3dc; color: #5f4300; }
+.missing-row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 6px 16px; padding: 8px 0; border-top: 1px solid var(--border); }
+.missing-game { min-width: 220px; flex: 1; }
+.missing-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; }
+.missing-fields label { display: flex; flex-direction: column; gap: 2px; }
+.missing-fields input.cell { width: 58px; }
+.missing-fields label:first-child input.cell { width: 84px; }
+#fehlende-linien h3 { margin: 10px 0 4px; font-size: 14px; }
+#fehlende-linien summary { cursor: pointer; margin-top: 10px; font-weight: 600; font-size: 14px; }
