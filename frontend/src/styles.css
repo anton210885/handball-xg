@@ -441,3 +441,6 @@ td .tip-line { padding: 1px 0; }
 .streak-cur { min-width: 44px; }
 .ou-dot.ou-mini { width: 11px; height: 11px; line-height: 11px; font-size: 7px; margin-right: 0; border-radius: 2px; }
 .strat-head .tiny { margin-top: 2px; }
+/* Spiel ohne Over-Linie: Umriss statt Fläche, damit es nicht wie ein Push aussieht */
+.ou-dot.ou-N { background: transparent; color: var(--muted, #6b7280); box-shadow: inset 0 0 0 1px #b4b9c1; }
+.ou-bar-N { fill: #c3c8d0; }

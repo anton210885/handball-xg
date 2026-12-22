@@ -123,3 +123,31 @@ def test_goal_medians_for_prediction():
                                         "total": 58, "total_min": 50, "total_max": 64,
                                         "home_total": 54, "away_total": 61, "home_games": 2, "away_games": 2}
     assert medians_for(m, NS(competition_id=2, home_team_id=1, away_team_id=2)) is None
+
+
+def test_games_without_line_are_shown_but_not_counted():
+    """Incheon 26/27: Ergebnis da, aber kein Buchmacher mit Over-Linie."""
+    from app.streaks import league_history
+    comp = NS(league="Liga", country="X", gender="men", season="26/27", name="X")
+    t0 = datetime(2026, 12, 1)
+    games = [(30, 30, 55.5, 1, 2), (23, 31, None, 3, 1), (33, 30, 55.5, 2, 1), (27, 27, None, 3, 2), (None, None, None, 1, 3)]
+    rows = [{"game": NS(id=i, finished=h is not None, home_score=h, away_score=a, competition=comp, competition_id=1,
+                        start_moscow=t0 + timedelta(days=i), home_team_id=ht, away_team_id=at), "features": {"over_line": line}}
+            for i, (h, a, line, ht, at) in enumerate(games)]
+    names = {1: "Eins", 2: "Zwei", 3: "Drei"}
+    lg = league_streaks(rows, names)["leagues"][0]
+    assert lg["last"] == "OO" and lg["current"] == {"kind": "O", "length": 2} and lg["total"]["games"] == 2
+    assert lg["recent"] == "ONON" and lg["recent_games"][1]["score"] == "23:31" and lg["recent_games"][1]["line"] is None
+    assert lg["last_game"] == games_date(t0, 3)
+    one = next(t for t in lg["teams"] if t["team"] == "Eins")
+    assert one["recent"] == "ONO" and one["recent_games"][1]["opponent"] == "Drei" and one["recent_games"][1]["home"] is False
+    h = league_history(rows, names, "X · Liga", "men")
+    assert [g["game_id"] for g in h["games"]] == [0, 2] and [g["game_id"] for g in h["no_line"]] == [1, 3]
+    assert h["no_line"][0]["outcome"] == "N" and h["no_line"][0]["diff"] is None
+    from app.streaks import recent_with_gaps
+    shown, hidden = recent_with_gaps([(i, i, "O", {}) for i in range(10)], [(20 + i, i, "N", {}) for i in range(8)])
+    assert "".join(x[2] for x in shown) == "O" * 10 + "N" * 5 and hidden == 3  # gewertete Spiele bleiben immer sichtbar
+
+
+def games_date(t0, days):
+    return (t0 + timedelta(days=days)).isoformat()

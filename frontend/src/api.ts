@@ -493,19 +493,23 @@ export type VerifyGameMetrics = {
 
 export type OU = "O" | "U" | "P";
 export type StreakCounts = { games: number; over: number; under: number; push: number; over_pct: number | null; avg_total: number | null; avg_line: number | null };
-export type LastGame = { goals: number; line: number; date: string; score: string; match: string; opponent?: string; home?: boolean };
+export type LastGame = { goals: number; line: number | null; date: string; score: string; match: string; opponent?: string; home?: boolean };
 export type StreakAlarm = { level: "median" | "record"; kind: OU; length: number; ref: number; median: number; record?: number };
 export type StreakRuns = { longest_over: number; longest_under: number;
   runs_over: number; runs_under: number; avg_over: number | null; avg_under: number | null; median_over: number | null; median_under: number | null;
   alarm: StreakAlarm | null;
   current: { kind: OU | null; length: number }; last: string; last_game: string;
   last_games?: LastGame[];
+  /** letzte 10 gewertete Spiele samt Spielen ohne Linie („N“) */
+  recent?: string; recent_games?: LastGame[]; recent_hidden?: number;
   total: StreakCounts; seasons: Record<string, StreakCounts> };
 export type StreakTeam = StreakRuns & { team_id: number; team: string };
 export type StreakLeague = StreakRuns & { league: string; gender: string; gender_label: string; teams: StreakTeam[] };
-export type HistoryGame = LastGame & { game_id: number; season: string; diff: number; outcome: OU; round: number | null };
+export type HistoryGame = LastGame & { line: number; game_id: number; season: string; diff: number; outcome: OU; round: number | null };
+/** Beendetes Spiel ohne Over-Linie: nur Anzeige, zählt nicht mit. */
+export type NoLineGame = LastGame & { game_id: number; season: string; round: number | null };
 export type StreakHistory = { league: string; gender: string; season: string | null; team_id: number | null; team: string | null;
-  seasons: string[]; games: HistoryGame[] };
+  seasons: string[]; games: HistoryGame[]; no_line?: NoLineGame[] };
 export type StreakResult = { seasons: string[]; leagues: StreakLeague[] };
 
 export type ConflictStrategy = { id: number; name: string; market: string; light: "green" | "yellow" | "red" | "grey"; roi: number | null; bets: number };

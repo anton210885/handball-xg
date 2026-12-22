@@ -44,26 +44,28 @@ function AlarmTag({ a }: { a: StreakAlarm | null | undefined }) {
 
 const hasAlarm = (r: StreakRuns) => !!r.alarm;
 
-/** Letzte Spiele als Kästchen, ältestes links, neuestes rechts. */
-function LastBoxes({ seq, games }: { seq: string; games?: LastGame[] }) {
+/** Letzte Spiele als Kästchen, ältestes links, neuestes rechts; grau „–“ = Spiel ohne Over-Linie (zählt nicht). */
+function LastBoxes({ r }: { r: StreakRuns }) {
+  const seq = r.recent ?? r.last.slice(-10), games = r.recent_games ?? r.last_games?.slice(-10);
   const tip = (x: string, g?: LastGame) => g
     ? `${new Date(g.date).toLocaleDateString("de-CH")} · ${g.opponent ? `${g.home ? "vs" : "@"} ${g.opponent}` : g.match} · ${g.score}\n`
-      + `${g.goals} Tore bei Linie ${String(g.line).replace(".", ",")} → ${KIND[x as OU]}`
+      + (g.line === null ? `${g.goals} Tore · keine Over-Linie vorhanden – zählt nicht mit` : `${g.goals} Tore bei Linie ${String(g.line).replace(".", ",")} → ${KIND[x as OU]}`)
     : KIND[x as OU];
   return (
     <div className="ou-last">
       {[...seq].map((x, i) => (
         <span key={i} className="ou-col" title={tip(x, games?.[i])}>
-          <span className={`ou-dot ou-${x}`}>{x}</span>
+          <span className={`ou-dot ou-${x}`}>{x === "N" ? "–" : x}</span>
           {games?.[i] && <span className="ou-goals">{games[i].goals}</span>}
         </span>
       ))}
+      {!!r.recent_hidden && <span className="tiny muted" title={`${r.recent_hidden} weitere Spiele ohne Over-Linie in diesem Zeitraum`}>+{r.recent_hidden}</span>}
     </div>
   );
 }
 
-function Last({ seq, games }: { seq: string; games?: LastGame[] }) {
-  return <td style={{ whiteSpace: "nowrap" }}><LastBoxes seq={seq} games={games} /></td>;
+function Last({ r }: { r: StreakRuns }) {
+  return <td style={{ whiteSpace: "nowrap" }}><LastBoxes r={r} /></td>;
 }
 
 /** Over in den letzten n Spielen als Text, z. B. „7/10“. */
@@ -93,7 +95,7 @@ function StreakCard({ r, title, sub, seasons, onTitle, children }: {
         {kind && <span className={`ou-badge ou-${kind}`}>{length}× {KIND[kind]}</span>}
         <AlarmTag a={r.alarm} />
       </div>
-      <LastBoxes seq={r.last.slice(-10)} games={r.last_games?.slice(-10)} />
+      <LastBoxes r={r} />
       <div className="sc-chips">
         {chip("letzte 10", l10.text, l10.lean, "Over in den letzten 10 Spielen")}
         {chip("letzte 20", l20.text, l20.lean, "Over in den letzten 20 Spielen")}
@@ -146,7 +148,7 @@ function RunCells({ r, seasons }: { r: StreakRuns; seasons: string[] }) {
       <RunLen longest={r.longest_over} avg={r.avg_over} med={r.median_over} n={r.runs_over} kind="Over" />
       <RunLen longest={r.longest_under} avg={r.avg_under} med={r.median_under} n={r.runs_under} kind="Under" />
       <Current r={r} />
-      <Last seq={r.last.slice(-10)} games={r.last_games?.slice(-10)} />
+      <Last r={r} />
     </>
   );
 }
@@ -229,6 +231,7 @@ export default function StreaksPage() {
           Jedes beendete Spiel mit Over-Linie des Buchmachers: <b>Over</b> = mehr Tore als die Linie, <b>Under</b> = weniger,
           <b> Push</b> = genau die Linie (beendet eine Serie). Prozent = Over-Anteil ohne Push. Serien laufen über alle Saisons
           in zeitlicher Reihenfolge; <b>aktuell</b> = Serie bis zum letzten gespielten Spiel. Ab 55 % Over grün markiert, ab 55 % Under orange.
+          Graues Kästchen <b>–</b> = Spiel mit Ergebnis, aber ohne Over-Linie: Es wird nur gezeigt und zählt nirgends mit.
           Alarm für die laufende Serie (ab 2 in Folge): <b>⚠️</b> länger als der Median der bisherigen Serien derselben Art, <b>🚨</b> länger als die bisher längste.
         </div>
         <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>

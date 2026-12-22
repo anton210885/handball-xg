@@ -21,6 +21,22 @@ def outcome(game, features: dict) -> str | None:
     return "O" if total > line else ("U" if total < line else "P")
 
 
+def without_line(game, features: dict) -> bool:
+    """Beendetes Spiel mit Ergebnis, aber ohne Over-Linie: wird angezeigt, zählt aber in keiner Serie und keinem Anteil."""
+    return bool(game.finished) and game.home_score is not None and game.away_score is not None and features.get("over_line") is None
+
+
+def recent_with_gaps(counted: list[tuple], gaps: list[tuple], n: int = 10, max_gaps: int = 5) -> tuple[list[tuple], int]:
+    """Die letzten n gewerteten Spiele und die Spiele ohne Linie dazwischen und danach (höchstens die max_gaps neuesten),
+    dazu die Zahl der weggelassenen Spiele ohne Linie.
+
+    Einträge: (Beginn, Spiel-ID, Ausgang, Spiel-Angaben); Spiele ohne Linie haben den Ausgang „N“."""
+    part = counted[-n:]
+    since = part[0][:2] if part else None
+    inside = sorted((x for x in gaps if since is None or x[:2] > since), key=lambda x: x[:2])
+    return sorted(part + inside[-max_gaps:], key=lambda x: x[:2]), max(0, len(inside) - max_gaps)
+
+
 def alarm(kind: str | None, length: int, history: dict[str, list[int]]) -> dict | None:
     """Alarm für die laufende Serie, gemessen an den abgeschlossenen Serien derselben Art:
     „record“ = länger als die bisher längste, „median“ = länger als der Median der Serien ab 2 in Folge."""
@@ -82,7 +98,7 @@ def _counts(items: list[tuple]) -> dict:
     }
 
 
-def _last_game(g, total: int, line: float, start, team_names: dict[int, str], team_id: int | None = None) -> dict:
+def _last_game(g, total: int, line: float | None, start, team_names: dict[int, str], team_id: int | None = None) -> dict:
     """Ein Spiel der Folge „letzte Spiele“: Tore, Linie, Datum, Paarung (bei Teams: Gegner und Heim/Auswärts)."""
     home, away = team_names.get(g.home_team_id, "?"), team_names.get(g.away_team_id, "?")
     d = {"goals": total, "line": line, "date": start.isoformat(), "score": f"{g.home_score}:{g.away_score}", "match": f"{home} – {away}"}
@@ -132,7 +148,7 @@ def league_history(rows: list[dict], team_names: dict[int, str], league: str, ge
                    season: str | None = None, team_id: int | None = None) -> dict:
     """Alle Spiele einer Liga (optional einer Saison bzw. eines Teams) in zeitlicher Folge:
     Tore, Linie, Tore minus Linie und Over/Under – Grundlage für die Verlaufsgrafik."""
-    games, seasons = [], set()
+    games, no_line, seasons = [], [], set()
     league_rows = [r for r in rows if r["game"].competition is not None
                    and league_label(r["game"].competition) == league and r["game"].competition.gender == gender]
     rounds = game_rounds(league_rows)
@@ -142,28 +158,40 @@ def league_history(rows: list[dict], team_names: dict[int, str], league: str, ge
         if team_id is not None and team_id not in (g.home_team_id, g.away_team_id):
             continue
         o = outcome(g, f)
-        if o is None:
+        gap = o is None and without_line(g, f)
+        if o is None and not gap:
             continue
-        seasons.add(comp.season)
+        if not gap:
+            seasons.add(comp.season)
         if season and comp.season != season:
             continue
         total = g.home_score + g.away_score
+        if gap:
+            d = _last_game(g, total, None, g.start_moscow, team_names, team_id)
+            d.update(game_id=g.id, season=comp.season, diff=None, outcome="N", round=rounds.get(g.id))
+            no_line.append(d)
+            continue
         d = _last_game(g, total, f["over_line"], g.start_moscow, team_names, team_id)
         d.update(game_id=g.id, season=comp.season, diff=total - f["over_line"], outcome=o, round=rounds.get(g.id))
         games.append(d)
     games.sort(key=lambda x: (x["date"], x["game_id"]))
+    no_line.sort(key=lambda x: (x["date"], x["game_id"]))
     return {"league": league, "gender": gender, "season": season, "team_id": team_id,
             "team": team_names.get(team_id) if team_id is not None else None,
-            "seasons": sorted(seasons, key=_season_key), "games": games}
+            "seasons": sorted(seasons, key=_season_key), "games": games,
+            "no_line": [d for d in no_line if d["season"] in seasons]}
 
 
 def league_streaks(rows: list[dict], team_names: dict[int, str], last_n: int = 20) -> dict:
     """Je Liga (mit Geschlecht): Over-Anteil je Saison, Serien über alle Spiele der Liga, und je Team dasselbe."""
     leagues: dict[tuple, list] = defaultdict(list)
+    gaps: dict[tuple, list] = defaultdict(list)  # beendete Spiele ohne Over-Linie
     for r in rows:
         g, f = r["game"], r["features"]
         o = outcome(g, f)
         if o is None:
+            if g.competition is not None and without_line(g, f):
+                gaps[(league_label(g.competition), g.competition.gender)].append(g)
             continue
         comp = g.competition
         leagues[(league_label(comp), comp.gender)].append((g.start_moscow, g.id, comp.season, o,
@@ -179,6 +207,15 @@ def league_streaks(rows: list[dict], team_names: dict[int, str], last_n: int = 2
             seasons_all.add(season)
             for tid in (g.home_team_id, g.away_team_id):
                 teams[tid].append((season, o, total, line, start, g, tid))
+        league_gaps = gaps.get((name, gender), [])
+
+        def recent(counted: list[tuple], team_id: int | None = None) -> dict:
+            """Kästchen „letzte 10“ samt grauen Spielen ohne Linie; counted: (Beginn, Ausgang, Tore, Linie, Spiel)."""
+            done = [(start, g.id, o, _last_game(g, total, line, start, team_names, team_id)) for start, o, total, line, g in counted[-10:]]
+            missing = [(g.start_moscow, g.id, "N", _last_game(g, g.home_score + g.away_score, None, g.start_moscow, team_names, team_id))
+                       for g in league_gaps if team_id is None or team_id in (g.home_team_id, g.away_team_id)]
+            shown, hidden = recent_with_gaps(done, missing)
+            return {"recent_hidden": hidden, "recent": "".join(x[2] for x in shown), "recent_games": [x[3] for x in shown], "last_game": shown[-1][0].isoformat()}
         seq = [x[3] for x in games]
         team_rows = []
         for tid, tg in teams.items():
@@ -188,7 +225,8 @@ def league_streaks(rows: list[dict], team_names: dict[int, str], last_n: int = 2
                 t_season[season].append((o, total, line))
             team_rows.append({
                 "team_id": tid, "team": team_names.get(tid, f"Team {tid}"),
-                **runs(t_seq), "last": "".join(t_seq[-last_n:]), "last_game": tg[-1][4].isoformat(),
+                **runs(t_seq), "last": "".join(t_seq[-last_n:]),
+                **recent([(start, o, total, line, g) for _, o, total, line, start, g, _ in tg], tid),
                 "last_games": [_last_game(g, total, line, start, team_names, tid)
                                for _, _, total, line, start, g, tid in tg[-last_n:]],
                 "total": _counts([(o, t, ln) for _, o, t, ln, *_ in tg]),
@@ -197,7 +235,8 @@ def league_streaks(rows: list[dict], team_names: dict[int, str], last_n: int = 2
         team_rows.sort(key=lambda t: (-t["current"]["length"], t["team"]))
         out.append({
             "league": name, "gender": gender, "gender_label": GENDER_LABEL.get(gender, gender or "?"),
-            **runs(seq), "last": "".join(seq[-last_n:]), "last_game": games[-1][0].isoformat(),
+            **runs(seq), "last": "".join(seq[-last_n:]),
+            **recent([(start, o, total, line, g) for start, _, _, o, total, line, g in games]),
             "last_games": [_last_game(g, total, line, start, team_names) for start, _, _, _, total, line, g in games[-last_n:]],
             "total": _counts([(x[3], x[4], x[5]) for x in games]),
             "seasons": {s: _counts(v) for s, v in by_season.items()},
