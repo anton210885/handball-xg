@@ -419,10 +419,10 @@ export const api = {
   metricCompare: (body: { competition_ids: number[]; exclude_errors: boolean; market: string; metrics: string[]; min_games: number }) =>
     request<OuMetricResult>("/strategies/metric-compare", { method: "POST", body: JSON.stringify(body) }),
   strategyGridDetail: (body: GridDetailIn) => request<GridDetail>("/strategies/grid/detail", { method: "POST", body: JSON.stringify(body) }),
-  strategyThresholds: (strategy: Strategy, competition_ids: number[], excludeErrors: boolean, testSeason: string | null, minBets: number, focus: string[] = []) =>
+  strategyThresholds: (strategy: Strategy, competition_ids: number[], excludeErrors: boolean, testSeason: string | null, minBets: number, focus: string[] = [], limit = 80) =>
     request<ThresholdResult>("/strategies/thresholds", {
       method: "POST",
-      body: JSON.stringify({ strategy, competition_ids, exclude_errors: excludeErrors, test_season: testSeason, min_bets: minBets, focus }),
+      body: JSON.stringify({ strategy, competition_ids, exclude_errors: excludeErrors, test_season: testSeason, min_bets: minBets, focus, limit }),
     }),
   strategyRate: (competition_ids: number[], excludeErrors: boolean, testSeason: string | null) =>
     request<StrategyRateResult>("/strategies/rate", { method: "POST", body: JSON.stringify({ competition_ids, exclude_errors: excludeErrors, test_season: testSeason }) }),

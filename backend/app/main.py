@@ -770,6 +770,7 @@ class ThresholdIn(BaseModel):
     test_season: str | None = None
     min_bets: int = Field(30, ge=5, le=500)
     focus: list[str] = Field(default_factory=list, max_length=20)
+    limit: int = Field(80, ge=1, le=1000)
 
 
 @app.post("/api/strategies/thresholds")
@@ -788,7 +789,7 @@ def strategy_thresholds(body: ThresholdIn, session: Session = Depends(get_sessio
     docs = metric_docs()
     names = [n for n in dict.fromkeys([*feat.FEATURES, *LEGACY_NAMES, *feat.alt_names()]) if docs.get(n, {}).get("timing")]
     res = strategies.best_thresholds(Strategy(**body.strategy.model_dump()), rows, names, test_season, body.min_bets,
-                                     focus=[n for n in body.focus if n in names])
+                                     focus=[n for n in body.focus if n in names], limit=body.limit)
     return _round_all({**res, "seasons": seasons}, 4)
 
 

@@ -147,11 +147,13 @@ function add(a: GridSums | undefined, b: GridSums): GridSums {
   return { bets: a.bets + b.bets, wins: a.wins + b.wins, pushes: a.pushes + b.pushes, profit: a.profit + b.profit, odds_sum: a.odds_sum + b.odds_sum };
 }
 
-/** Welche Metriken bei dieser Kombination am meisten Profit bringen: beste Schwelle je Metrik (Lern-Saisons), geprüft auf der Prüf-Saison. */
+/** Welche Metriken bei dieser Kombination am meisten Profit bringen: beste Schwelle je Metrik (Lern-Saisons), geprüft auf der Prüf-Saison.
+ *  Auf Knopfdruck klappt unter einer Metrik auf, was eine zweite Metrik zusätzlich bringt. */
 function MetricInfluence({ strategy, bets, compIds, excludeErrors, names, origin }: {
   strategy: Strategy; bets: number; compIds: number[]; excludeErrors: boolean; names: Names; origin: Origin;
 }) {
   const navigate = useNavigate();
+  const [second, setSecond] = usePersistentState<string | null>("auto.second", null);
   const minBets = Math.max(10, Math.min(30, Math.floor(bets / 4)));
   const d = useLoad(() => api.strategyThresholds(strategy, compIds, excludeErrors, null, minBets, FOCUS), [JSON.stringify(strategy.rules), strategy.min_games, minBets, compIds.join(",")]);
   if (d.error) return <div className="error">{d.error}</div>;
@@ -159,10 +161,17 @@ function MetricInfluence({ strategy, bets, compIds, excludeErrors, names, origin
   const r = d.data;
   const top = r.metrics.slice(0, 10);
   const focusBy = new Map((r.focus ?? []).map((x) => [x.name, x]));
-  const line = (m: GridMetric, rank: number | null, rowKey = m.name) => (
-    <tr key={rowKey}>
+  const line = (m: GridMetric, rank: number | null, rowKey = m.name) => {
+    const id = `${strategy.name}|${rowKey}`;
+    const isOpen = second === id;
+    return (
+    <Fragment key={rowKey}>
+    <tr className={isOpen ? "second-open" : ""}>
       <td className="num muted">{rank ?? "–"}</td>
       <td><b>{nameLabel(m.name, names)}</b> {m.op === ">=" ? "≥" : "≤"} <b>{num(m.value)}</b>
+        {" "}<button className={isOpen ? "small-btn" : "secondary small-btn"} aria-expanded={isOpen}
+          title="Zeigen, was passiert, wenn zu dieser Metrik noch eine zweite dazukommt" onClick={() => setSecond(isOpen ? null : id)}>
+          {isOpen ? "▾" : "+"} 2. Metrik</button>
         <div className="tiny muted"><code>{m.formula}</code></div></td>
       <td className={`num ${tone(m.gain)}`} title={`Profit Lern-Saisons mit Bedingung ${signed(m.learn.profit)} − ohne Bedingung ${signed(r.base.learn.profit)}`}>{signed(m.gain)}</td>
       <td className="num" title={`Profit Lern-Saisons mit Bedingung: ${signed(m.learn.profit)}`}><span className={tone(m.learn.roi)}>{roiText(m.learn.roi)}</span><div className="tiny muted">{m.learn.bets} von {r.base.learn.bets} W.</div></td>
@@ -173,7 +182,14 @@ function MetricInfluence({ strategy, bets, compIds, excludeErrors, names, origin
       <td><button className="secondary small-btn" title="Strategie mit dieser zusätzlichen Bedingung im Baukasten öffnen"
         onClick={() => navigate("/strategien", { state: builderState({ ...strategy, rules: [...strategy.rules, { formula: m.formula }] }, origin) })}>Baukasten</button></td>
     </tr>
-  );
+    {isOpen && (
+      <tr className="second-row"><td colSpan={r.test_season ? 8 : 7}>
+        <SecondMetric key={m.formula} strategy={strategy} first={m} compIds={compIds} excludeErrors={excludeErrors} names={names} origin={origin} />
+      </td></tr>
+    )}
+    </Fragment>
+    );
+  };
   return (
     <div style={{ marginTop: 12 }}>
       <h4>Metriken mit dem meisten Einfluss auf den Profit</h4>
@@ -203,6 +219,87 @@ function MetricInfluence({ strategy, bets, compIds, excludeErrors, names, origin
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+/** Zweite Metrik: die erste bleibt als feste Bedingung, dazu je weiterer Metrik die beste Schwelle – alles verglichen mit „nur die erste“. */
+function SecondMetric({ strategy, first, compIds, excludeErrors, names, origin }: {
+  strategy: Strategy; first: GridMetric; compIds: number[]; excludeErrors: boolean; names: Names; origin: Origin;
+}) {
+  const navigate = useNavigate();
+  const [search, setSearch] = useState("");
+  const [all, setAll] = useState(false);
+  const base: Strategy = { ...strategy, rules: [...strategy.rules, { formula: first.formula }] };
+  const minBets = Math.max(10, Math.min(30, Math.floor(first.learn.bets / 4)));
+  const d = useLoad(() => api.strategyThresholds(base, compIds, excludeErrors, null, minBets, [], 1000),
+    [JSON.stringify(base.rules), strategy.min_games, minBets, compIds.join(",")]);
+  const title = `${nameLabel(first.name, names)} ${first.op === ">=" ? "≥" : "≤"} ${num(first.value)}`;
+  if (d.error) return <div className="error">{d.error}</div>;
+  if (!d.data) return <div className="muted small">Rechne jede zweite Metrik zu „{title}“ …</div>;
+  const r = d.data;
+  // Die erste Metrik selbst nicht noch einmal anbieten; Metriken mit genau demselben Ergebnis (zwei Namen für dasselbe) bekommen denselben Rang
+  const same = (m: GridMetric) => [m.op, m.learn.bets, m.learn.profit, m.total.bets, m.total.profit].join("|");
+  const ranks = new Map<string, number>();
+  const everything = r.metrics.filter((m) => m.name !== first.name).map((m) => {
+    const known = ranks.get(same(m));
+    if (known === undefined) ranks.set(same(m), ranks.size + 1);
+    return { m, rank: known ?? ranks.size, copy: known !== undefined };
+  });
+  const ranked = everything.filter((x) => !x.copy);
+  const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const found = (words.length ? everything : ranked).filter(({ m }) => { const t = `${m.name} ${nameLabel(m.name, names)}`.toLowerCase(); return words.every((w) => t.includes(w)); });
+  const shown = all || words.length ? found : found.slice(0, 10);
+  const better = ranked.filter(({ m }) => m.total.profit > r.base.total.profit).length;
+  const cell = (p: { roi: number | null; bets: number } | null, of?: number) => (
+    <td className="num">{p?.bets ? <span className={tone(p.roi)}>{roiText(p.roi)}</span> : "–"}<div className="tiny muted">{p?.bets ?? 0}{of !== undefined ? ` von ${of}` : ""} W.</div></td>
+  );
+  return (
+    <div className="second-metric">
+      <h4>Zweite Metrik zu „{title}“</h4>
+      {ranked.length === 0 ? (
+        <div className="small muted">Keine zweite Metrik möglich: Es müssen mindestens {r.min_bets} Wetten auf den Lern-Saisons übrig bleiben (jetzt {r.base.learn.bets}).</div>
+      ) : (
+        <>
+          <div className="tiny muted" style={{ marginBottom: 6 }}>
+            Beide Bedingungen gelten zusammen, mind. {r.min_bets} Wetten auf den Lern-Saisons. Der Unterschied zählt gegen „nur die erste Metrik“.
+            {" "}{better} von {ranked.length} verschiedenen Bedingungen bringen über alle Saisons mehr Profit.
+            {r.base.total.bets < 100 && <> <b>Achtung:</b> bei nur {r.base.total.bets} Wetten passt fast immer irgendeine Metrik zufällig gut.</>}
+          </div>
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Metrik suchen …" aria-label="Zweite Metrik suchen" style={{ marginBottom: 6, maxWidth: 260 }} />
+          <table>
+            <thead><tr><th className="num">Rang</th><th>Zweite Bedingung</th><th className="num">Lern-Saisons</th>{r.test_season && <th className="num">Prüf-Saison</th>}
+              <th className="num">Profit gesamt</th><th className="num" title="Profit gesamt mit beiden Metriken minus nur mit der ersten">Unterschied</th><th>Ampel</th><th></th></tr></thead>
+            <tbody>
+              <tr className="funnel-normal">
+                <td></td><td><b>Nur die erste Metrik</b></td>{cell(r.base.learn)}{r.test_season && cell(r.base.test)}
+                <td className="num"><b className={tone(r.base.total.profit)}>{signed(r.base.total.profit)}</b><div className="tiny muted">{roiText(r.base.total.roi)} · {r.base.total.bets} W.</div></td>
+                <td></td><td></td><td></td>
+              </tr>
+              {shown.map(({ m, rank }) => {
+                const diff = m.total.profit - r.base.total.profit;
+                return (
+                  <tr key={m.name}>
+                    <td className="num muted">{rank}</td>
+                    <td><b>{nameLabel(m.name, names)}</b> {m.op === ">=" ? "≥" : "≤"} <b>{num(m.value)}</b><div className="tiny muted"><code>{m.formula}</code></div></td>
+                    {cell(m.learn, r.base.learn.bets)}
+                    {r.test_season && cell(m.test, r.base.test?.bets)}
+                    <td className="num"><b className={tone(m.total.profit)}>{signed(m.total.profit)}</b><div className="tiny muted">{roiText(m.total.roi)} · {m.total.bets} W.</div></td>
+                    <td className={`num ${tone(diff)}`}>{signed(diff)}</td>
+                    <td title={m.light_reason}><span style={{ color: LIGHT[m.light][1], fontSize: 16 }}>{LIGHT[m.light][0]}</span></td>
+                    <td><button className="secondary small-btn" title="Strategie mit beiden Bedingungen im Baukasten öffnen"
+                      onClick={() => navigate("/strategien", { state: builderState({ ...base, rules: [...base.rules, { formula: m.formula }] }, origin) })}>Baukasten</button></td>
+                  </tr>
+                );
+              })}
+              {!shown.length && <tr><td colSpan={8} className="muted small">Keine passende Metrik – entweder anders geschrieben oder zu wenig Wetten.</td></tr>}
+            </tbody>
+          </table>
+          {!words.length && ranked.length > 10 && (
+            <button className="link-btn small" onClick={() => setAll(!all)}>{all ? "nur die besten 10" : `alle ${ranked.length} zeigen`}</button>
+          )}
+        </>
+      )}
     </div>
   );
 }
