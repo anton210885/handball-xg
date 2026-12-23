@@ -88,7 +88,7 @@ export function MissingLinesNotice() {
   return (
     <div className="note warn small">
       ⚠️ <b>{n === 1 ? "Bei 1 Spiel" : `Bei ${n} Spielen`} fehlt die Over-Linie:</b>{" "}
-      {data!.upcoming.slice(0, 3).map((g) => `${g.home} – ${g.away}`).join(", ")}{n > 3 ? ` und ${n - 3} weitere` : ""} ·{" "}
+      {data!.upcoming.slice(0, 3).map((g) => `${g.start.slice(8, 10)}.${g.start.slice(5, 7)}. ${g.home} – ${g.away}`).join(", ")}{n > 3 ? ` und ${n - 3} weitere` : ""} ·{" "}
       <Link to="/linien">Linie eintragen</Link>
     </div>
   );

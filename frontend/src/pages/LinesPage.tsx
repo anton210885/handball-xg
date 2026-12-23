@@ -31,7 +31,7 @@ const FIELDS: [keyof Line, string][] = [
   ["odds_away", "2"],
 ];
 
-function LineInput({ game, field, onSaved }: { game: Game; field: keyof Line; onSaved: () => void }) {
+function LineInput({ game, field }: { game: Game; field: keyof Line }) {
   const initial = game.line?.[field] ?? (field === "odds_over" || field === "odds_under" ? 1.8 : "");
   const [value, setValue] = useState(String(initial));
   const [state, setState] = useState<"" | "saving" | "ok" | "err">("");
@@ -42,8 +42,10 @@ function LineInput({ game, field, onSaved }: { game: Game; field: keyof Line; on
     setState("saving");
     try {
       await api.setLine(game.id, { [field]: parsed });
+      // Im geladenen Spiel merken: Sonst zeigt die Zeile nach einem Filterwechsel wieder den alten (leeren) Wert.
+      // Nicht neu laden – das würde beim Weiterklicken ins nächste Feld den Fokus nehmen.
+      game.line = { ...(game.line ?? ({} as Line)), [field]: parsed };
       setState("ok");
-      onSaved();
     } catch {
       setState("err");
     }
@@ -250,7 +252,7 @@ export default function LinesPage() {
                 {status === "finished" && <td className="num">{(g.home_score ?? 0) + (g.away_score ?? 0)}</td>}
                 {FIELDS.map(([field]) => (
                   <td key={field} className="num">
-                    <LineInput game={g} field={field} onSaved={() => {}} />
+                    <LineInput game={g} field={field} />
                   </td>
                 ))}
               </tr>
