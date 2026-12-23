@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { RatePart, StrategyRateResult, StrategyRating } from "../api";
+import { RatePart, StrategyFamily, StrategyRateResult, StrategyRating } from "../api";
 import { pct } from "../labels";
 import { GoalCell } from "./GoalStatsView";
 
@@ -22,12 +22,12 @@ function Roi({ p, range = false }: { p: RatePart | null | undefined; range?: boo
 }
 
 type Props = {
-  data: StrategyRateResult; markets: Record<string, string>; onPick: (id: number) => void;
+  data: StrategyRateResult; families: Record<string, StrategyFamily>; markets: Record<string, string>; onPick: (id: number) => void;
   testSeason: string | null; onTestSeason: (s: string) => void;
 };
 
 /** Alle Strategien mit Ampel: ausgesucht auf den Lern-Saisons, geprüft auf einer Saison, die dabei nicht mitzählt. */
-export default function StrategyRatings({ data, markets, onPick, onTestSeason }: Props) {
+export default function StrategyRatings({ data, families, markets, onPick, onTestSeason }: Props) {
   const [text, setText] = useState("");
   const [market, setMarket] = useState("");
   const [lights, setLights] = useState<Light[]>([]);
@@ -83,6 +83,7 @@ export default function StrategyRatings({ data, markets, onPick, onTestSeason }:
               <span style={{ color: l.color, fontSize: 16 }}>{l.icon}</span>{" "}
               <a href="#" onClick={e => { e.preventDefault(); onPick(s.id); }}>{s.name || `Strategie ${s.id}`}</a>
               <div className="small muted">{s.light_reason}</div>
+              {families[s.id]?.parent && <div className="tiny muted" title={`Zusätzlich: ${families[s.id].extra.join(" und ")}`}>↳ Variante von #{families[s.id].parent}</div>}
               {s.error && <div className="small error">{s.error}</div>}</td>
             <td><span className="tag">{markets[s.market] ?? s.market}</span></td>
             <td className={`num ${(s.rules ?? 0) >= 5 ? "neg" : ""}`} title={(s.rules ?? 0) >= 5 ? "Viele Bedingungen: Gefahr, dass sie nur zur Vergangenheit passt" : undefined}>{s.rules ?? "–"}</td>

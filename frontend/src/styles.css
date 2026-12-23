@@ -462,3 +462,7 @@ td .tip-line .league-line { white-space: nowrap; }
 .second-metric { white-space: normal; max-width: 1100px; border-left: 3px solid var(--accent); padding: 4px 0 4px 12px; }
 .second-metric h4 { margin: 6px 0; }
 .second-metric tr.funnel-normal td { background: rgba(127, 127, 127, .08); }
+
+/* Strategie-Liste: Varianten unter der Hauptstrategie */
+.saved-variant { border-left: 2px solid var(--accent); }
+.saved-fullname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }

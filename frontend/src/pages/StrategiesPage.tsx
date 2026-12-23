@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { api, Backtest, Rule, Strategy, StrategyRateResult } from "../api";
+import { api, Backtest, Rule, Strategy, StrategyFamily, StrategyRateResult } from "../api";
 import ConditionEditor, { describe, nameLabel, Names } from "../components/ConditionEditor";
 import MetricGuide from "../components/MetricGuide";
 import StrategyRatings from "../components/StrategyRatings";
@@ -13,11 +13,12 @@ import { useGameFilter } from "../components/GameFilter";
 import { useCompetition } from "../App";
 import { leagueName } from "../analysisFilters";
 import { isFavorite } from "../favorites";
-import { suggestName } from "../strategyName";
+import { suggestName, variantName } from "../strategyName";
 import { GoalKpis } from "../components/GoalStatsView";
 import ProfitCurve from "../components/ProfitCurve";
 import { dateTime, fmt, pct } from "../labels";
 import { useLoad } from "../useLoad";
+import { usePersistentState } from "../usePersistentState";
 
 /** Bausteine zum Hinzufügen: [Knopf, Formel, Erklärung]. */
 const ADD: [string, string, string][] = [
@@ -83,6 +84,14 @@ export default function StrategiesPage() {
   const meta = useLoad(() => api.meta(), []);
   const saved = useLoad(() => api.strategies(), []);
   const stats = useLoad(() => (saved.data ? api.strategyStats() : Promise.resolve(null)), [saved.data]);
+  // Haupt- und Unterstrategien (vom Server aus den Bedingungen erkannt)
+  const families = useLoad(() => (saved.data ? api.strategyFamilies() : Promise.resolve(null)), [saved.data]);
+  const [closed, setClosed] = usePersistentState<number[]>("strategies.closed", []);
+  const [relation, setRelation] = useState<StrategyFamily | null>(null);
+  // Hauptstrategie zu einem Entwurf aus „2. Metrik“, falls sie noch nicht gespeichert ist
+  const [main, setMain] = useState<Strategy | null>(null);
+  const [mainMissing, setMainMissing] = useState(false);
+  const [withMain, setWithMain] = useState(false);
   const [s, setS] = useState<Strategy>(EMPTY);
   const [result, setResult] = useState<Backtest | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -99,6 +108,8 @@ export default function StrategiesPage() {
   // Entwurf aus Auto-Strategien/Analysen: Strategie und Spielauswahl (Gruppe, Liga, Saisons) übernehmen
   useEffect(() => {
     if (location.state?.draft) setS(location.state.draft as Strategy);
+    setMain((location.state?.main as Strategy | undefined) ?? null);
+    setWithMain(false);
     if (location.state?.filter) gameFilter.restore(location.state.filter);
   }, [location.state]);
   useEffect(() => { setSummary(null); setResult(null); }, [selectionKey]);
@@ -209,10 +220,44 @@ export default function StrategiesPage() {
   };
 
   const [running, setRunning] = useState(false);
-  // Namensvorschlag nach dem Schema MARKT · WER · BEREICHE · KERNBEDINGUNG · Version
-  const suggested = useMemo(
-    () => suggestName(s.market, s.rules, (saved.data ?? []).filter((x) => x.id !== s.id).map((x) => x.name)),
-    [s.market, s.rules, s.id, saved.data]);
+  const original = s.id ? (saved.data ?? []).find((x) => x.id === s.id) : undefined;
+  const core = (x: Strategy) => JSON.stringify([x.name, x.market, x.rules, x.min_games, x.min_odds ?? null, x.max_odds ?? null, x.stake ?? 1]);
+  const conditionsOf = (x: Strategy) => JSON.stringify([x.market, x.rules, x.min_games, x.min_odds ?? null, x.max_odds ?? null]);
+  // Einordnung des Entwurfs; bei geänderten Bedingungen zählt die geöffnete Strategie selbst als mögliche Hauptstrategie
+  const edited = !original || conditionsOf(original) !== conditionsOf(s);
+  const draftKey = conditionsOf(s);
+  useEffect(() => {
+    if (!saved.data) return;
+    let stop = false;
+    const t = setTimeout(() => {
+      api.strategyRelation({ ...s, id: undefined, stake: 1 }, edited ? undefined : s.id).then((r) => { if (!stop) setRelation(r); })
+        .catch(() => { if (!stop) setRelation(null); });
+    }, 300);
+    return () => { stop = true; clearTimeout(t); };
+  }, [draftKey, s.id, edited, saved.data]);
+  useEffect(() => {
+    setMainMissing(false);
+    if (!main || !saved.data) return;
+    let stop = false;
+    api.strategyRelation(main).then((r) => { if (!stop) setMainMissing(!!r && !r.same.length); }).catch(() => {});
+    return () => { stop = true; };
+  }, [main, saved.data]);
+  // Angebot nur, solange der Entwurf noch alle Bedingungen der Hauptstrategie und mehr enthält
+  const formulas = s.rules.map(ruleFormula);
+  const offerMain = mainMissing && !!main && !s.id && main.market === s.market && s.rules.length > main.rules.length
+    && main.rules.every((r) => formulas.includes(ruleFormula(r)));
+  const otherNames = useMemo(() => (saved.data ?? []).filter((x) => x.id !== s.id).map((x) => x.name), [saved.data, s.id]);
+  const mainName = offerMain ? suggestName(main!.market, main!.rules, (saved.data ?? []).map((x) => x.name)) : "";
+  const strategyName = (id: number) => (saved.data ?? []).find((x) => x.id === id)?.name || `Strategie ${id}`;
+  // Namensvorschlag nach dem Schema MARKT · WER · BEREICHE · KERNBEDINGUNG · Version; Varianten: „Hauptstrategie + Zusatz“
+  const suggested = useMemo(() => {
+    if (offerMain && withMain) {
+      const known = main!.rules.map(ruleFormula);
+      return variantName(mainName, formulas.filter((f) => !known.includes(f)), otherNames);
+    }
+    if (relation?.parent && relation.extra.length) return variantName(strategyName(relation.parent), relation.extra, otherNames);
+    return suggestName(s.market, s.rules, otherNames);
+  }, [s.market, s.rules, otherNames, relation, offerMain, withMain, mainName]);
   const [resultName, setResultName] = useState<{ name: string; suggested: string } | null>(null);
   const [analysis, setAnalysis] = useState<View>("split");
   /** Klasse aus „Einfluss der Metriken“ als Bedingung „name von … bis …“ übernehmen. */
@@ -243,12 +288,10 @@ export default function StrategiesPage() {
   };
 
   // Gespeicherte Fassung der geöffneten Strategie: Überschreiben nur bewusst und mit Rückfrage
-  const original = s.id ? (saved.data ?? []).find((x) => x.id === s.id) : undefined;
-  const core = (x: Strategy) => JSON.stringify([x.name, x.market, x.rules, x.min_games, x.min_odds ?? null, x.max_odds ?? null, x.stake ?? 1]);
   const changed = !!original && core(original) !== core(s);
   const save = async (asNew = false) => {
     setError(null);
-    let toSave = s;
+    let toSave: Strategy = s.id || s.name.trim() ? s : { ...s, name: suggested };  // ohne eigenen Namen gilt der Vorschlag
     if (asNew) {
       const name = original && s.name === original.name ? (suggested && suggested !== original.name ? suggested : `${s.name} (Kopie)`) : s.name;
       toSave = { ...s, id: undefined, archived: false, name };
@@ -260,9 +303,13 @@ export default function StrategiesPage() {
       if (!window.confirm(lines.join("\n"))) return;
     }
     try {
+      if (offerMain && withMain) {
+        await api.saveStrategy({ ...main!, id: undefined, name: mainName, stake: s.stake ?? 1 });
+        setMain(null);
+      }
       const r: any = await api.saveStrategy(toSave);
       if (asNew && r?.id) { setS({ ...toSave, id: r.id }); saved.reload(); setSummary(null); return; }
-      if (r?.id) setS({ ...s, id: r.id });
+      if (r?.id) setS({ ...toSave, id: r.id });
       saved.reload();
       setSummary(null);
     } catch (e: any) {
@@ -301,6 +348,28 @@ export default function StrategiesPage() {
   const archivedCount = (saved.data ?? []).length - activeCount;
   const savedShown = (saved.data ?? []).filter((x) => !!x.archived === showArchive && x.name.toLowerCase().includes(filter.toLowerCase()))
     .sort((a, b) => (b.id ?? 0) - (a.id ?? 0));
+  const family = (id: number | undefined) => families.data?.[String(id)];
+  // Baum: Varianten eingerückt unter ihrer Hauptstrategie; beim Suchen und ohne sichtbare Hauptstrategie eine flache Zeile mit Verweis
+  const savedTree = (() => {
+    const ids = new Set(savedShown.map((x) => x.id));
+    const children = new Map<number, Strategy[]>();
+    const roots: Strategy[] = [];
+    for (const x of savedShown) {
+      const p = family(x.id)?.parent;
+      if (p && ids.has(p) && !filter) children.set(p, [...(children.get(p) ?? []), x]);
+      else roots.push(x);
+    }
+    const newest = (x: Strategy): number => Math.max(x.id ?? 0, ...(children.get(x.id!) ?? []).map(newest));
+    const count = (x: Strategy): number => (children.get(x.id!) ?? []).reduce((n, c) => n + 1 + count(c), 0);
+    const out: { x: Strategy; depth: number; variants: number }[] = [];
+    const walk = (x: Strategy, depth: number) => {
+      out.push({ x, depth, variants: count(x) });
+      if (!closed.includes(x.id!)) for (const c of children.get(x.id!) ?? []) walk(c, depth + 1);
+    };
+    roots.sort((a, b) => newest(b) - newest(a)).forEach((x) => walk(x, 0));
+    return out;
+  })();
+  const extraText = (list: string[]) => list.map((f) => ruleText({ formula: f })).join(" und ");
 
   const setArchived = async (id: number, archived: boolean) => {
     await api.archiveStrategies([id], archived);
@@ -318,7 +387,7 @@ export default function StrategiesPage() {
     <>
       <div className="topbar">
         <h1>Strategien</h1>
-        <button className="secondary" onClick={() => { setS(EMPTY); setResult(null); }}>
+        <button className="secondary" onClick={() => { setS(EMPTY); setMain(null); setResult(null); }}>
           Neue Strategie
         </button>
       </div>
@@ -345,11 +414,21 @@ export default function StrategiesPage() {
           <input placeholder="Suchen …" value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: "100%", marginBottom: 6 }} />
           {savedShown.length === 0 && <div className="muted small">{showArchive ? "Archiv ist leer." : "Noch keine aktive Strategie."}</div>}
           <div style={{ maxHeight: 420, overflowY: "auto" }}>
-          {savedShown.map((x) => (
-            <div key={x.id} className={`saved-item ${s.id === x.id ? "active" : ""}`}
+          {savedTree.map(({ x, depth, variants }) => {
+            const fam = family(x.id);
+            const st0 = stats.data?.[String(x.id)], stParent = fam?.parent ? stats.data?.[String(fam.parent)] : undefined;
+            const parent = fam?.parent ? (saved.data ?? []).find((y) => y.id === fam.parent) : undefined;
+            const diff = st0?.profit != null && stParent?.profit != null && (parent?.stake ?? 1) === (x.stake ?? 1) ? st0.profit - stParent.profit : null;
+            return (
+            <div key={x.id} className={`saved-item ${s.id === x.id ? "active" : ""}${depth ? " saved-variant" : ""}`}
+              style={depth ? { marginLeft: Math.min(depth, 3) * 14 } : undefined}
               onClick={() => { setS(x); setResult(null); }} title={x.name || `Strategie ${x.id}`}>
               <div className="saved-main">
-                <div className="saved-name">{x.name || `Strategie ${x.id}`}</div>
+                {depth > 0 && fam?.extra.length
+                  ? <><div className="saved-name">↳ + {extraText(fam.extra)}</div><div className="tiny muted saved-fullname">{x.name}</div></>
+                  : <div className="saved-name">{x.name || `Strategie ${x.id}`}</div>}
+                {depth === 0 && fam?.parent && <div className="tiny muted">↳ Variante von #{fam.parent} {strategyName(fam.parent)}: + {extraText(fam.extra)}</div>}
+                {!!fam?.same.length && <div className="tiny" style={{ color: "var(--warn)" }}>genau gleich wie {fam.same.map((i) => `#${i}`).join(", ")}</div>}
                 <div className="saved-meta">
                   <span className="muted">#{x.id}</span>
                   <span className="tag">{meta.data?.markets[x.market] ?? x.market}</span>
@@ -366,13 +445,19 @@ export default function StrategiesPage() {
                     })() : <span className="muted">…</span>}
                   </span>
                 </div>
+                {diff !== null && <div className="tiny muted" title="Profit dieser Variante minus Profit der Hauptstrategie, alle beendeten Spiele">
+                  <span className={diff > 0 ? "pos" : diff < 0 ? "neg" : ""}>{diff > 0 ? "+" : ""}{diff.toFixed(2)}</span> gegen Hauptstrategie #{fam!.parent}</div>}
+                {variants > 0 && <button className="link-btn tiny" aria-expanded={!closed.includes(x.id!)}
+                  onClick={(e) => { e.stopPropagation(); setClosed(closed.includes(x.id!) ? closed.filter((i) => i !== x.id) : [...closed, x.id!]); }}>
+                  {closed.includes(x.id!) ? "▸" : "▾"} {variants} {variants === 1 ? "Variante" : "Varianten"}</button>}
               </div>
               <button className="saved-del" title={x.archived ? "Zurückholen (wieder aktiv)" : "Archivieren"}
                 onClick={(e) => { e.stopPropagation(); setArchived(x.id!, !x.archived); }}>{x.archived ? "↺" : "⤓"}</button>
               <button className="saved-del" title="Strategie endgültig löschen"
                 onClick={(e) => { e.stopPropagation(); if (confirm(`Strategie „${x.name || x.id}“ löschen?`)) remove(x.id!); }}>✕</button>
             </div>
-          ))}
+            );
+          })}
           </div>
         </div>
 
@@ -393,6 +478,20 @@ export default function StrategiesPage() {
             {s.name !== suggested && <button className="secondary" style={{ marginLeft: 8 }} onClick={() => setS({ ...s, name: suggested })}
               title="Vorschlag als Namen übernehmen – Version bei Bedarf anpassen">übernehmen</button>}
           </div>
+          {relation && (relation.parent || relation.same.length > 0) && (
+            <div className="note small" style={{ marginBottom: 10 }}>
+              {relation.same.length > 0 && <div>⚠ Genau dieselben Bedingungen wie {relation.same.map((i) => `#${i} ${strategyName(i)}`).join(", ")}.</div>}
+              {relation.parent && <div>↳ {s.id && !edited ? "Variante" : s.id ? "Als neue Strategie gespeichert: Variante" : "Wird eine Variante"} von <b>#{relation.parent} {strategyName(relation.parent)}</b>
+                {" "}– zusätzlich: {extraText(relation.extra)}{relation.also.length > 0 && <span className="muted"> · passt auch unter {relation.also.map((i) => `#${i}`).join(", ")}</span>}</div>}
+            </div>
+          )}
+          {offerMain && (
+            <label className="note small" style={{ marginBottom: 10, display: "block" }}>
+              <input type="checkbox" checked={withMain} onChange={(e) => setWithMain(e.target.checked)} />{" "}
+              Hauptstrategie nur mit der ersten Metrik gleich mitspeichern: <b>{mainName}</b>
+              <div className="muted">Sie ist noch nicht gespeichert. Mit Häkchen steht diese Strategie dann als Variante darunter.</div>
+            </label>
+          )}
           <div className="row" style={{ marginBottom: 12 }}>
             <label>Einsatz je Wette <input className="cell" type="number" min="0.01" step="0.01" value={s.stake ?? 1} onChange={(e) => setS({ ...s, stake: Number(e.target.value) })} /></label>
             {(s.min_odds || s.max_odds) ? (
@@ -488,7 +587,7 @@ export default function StrategiesPage() {
           </button>
         </div>
         {summary ? (
-          <StrategyRatings data={summary} markets={meta.data?.markets ?? {}} onPick={pick}
+          <StrategyRatings families={families.data ?? {}} data={summary} markets={meta.data?.markets ?? {}} onPick={pick}
             testSeason={testSeason} onTestSeason={(x) => runSummary(x)} />
         ) : (
           <div className="small muted">

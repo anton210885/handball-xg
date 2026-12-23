@@ -1050,6 +1050,20 @@ def list_strategies(session: Session = Depends(get_session)):
             for s in session.scalars(select(Strategy)).all()]
 
 
+@app.get("/api/strategies/families")
+def strategies_families(session: Session = Depends(get_session)):
+    """Haupt- und Unterstrategien: je Strategie die Hauptstrategie und was sie zusätzlich verlangt."""
+    from . import families
+    return families.families(session.scalars(select(Strategy)).all())
+
+
+@app.post("/api/strategies/relation")
+def strategy_relation(body: StrategyIn, exclude: int | None = None, session: Session = Depends(get_session)):
+    """Einordnung eines Entwurfs vor dem Speichern (null, solange eine Formel unvollständig ist)."""
+    from . import families
+    return families.relation_of(Strategy(**body.model_dump()), session.scalars(select(Strategy)).all(), exclude)
+
+
 _STATS_CACHE: dict = {"rows": None, "bad": None, "by_key": {}}
 _STATS_LOCK = threading.Lock()
 

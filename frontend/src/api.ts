@@ -206,6 +206,8 @@ export type ThresholdResult = {
   base: { learn: ThresholdPart; test: ThresholdPart | null; total: ThresholdPart }; metrics: ThresholdMetric[];
   focus?: { name: string; rank: number | null; metric: ThresholdMetric | null }[];
 };
+/** Einordnung einer Strategie: Hauptstrategie, zusätzliche Bedingungen, weitere mögliche Hauptstrategien, genau gleiche Strategien. */
+export type StrategyFamily = { parent: number | null; extra: string[]; also: number[]; same: number[] };
 export type Strategy = { id?: number; name: string; market: string; rules: Rule[]; min_games: number; notes?: string | null; min_odds?: number | null; max_odds?: number | null; stake?: number; archived?: boolean };
 export type MetricDetails = { label: string; description: string; formula: string; source: string; timing: string };
 export type AuditExample = { game_id: number; start: string; side: string; team: string; game: string; metric: string; value: number | string | null; expected: number | string | null };
@@ -389,6 +391,9 @@ export const api = {
   analyze: (s: Strategy, ids: number[]) => request<Analysis>(`/analysis${q({ competition_ids: ids.join(",") })}`, { method: "POST", body: JSON.stringify(s) }),
   meta: () => request<Meta>("/meta"),
   strategies: () => request<Strategy[]>("/strategies"),
+  strategyFamilies: () => request<Record<string, StrategyFamily>>("/strategies/families"),
+  strategyRelation: (s: Strategy, exclude?: number) =>
+    request<StrategyFamily | null>(`/strategies/relation${q({ exclude })}`, { method: "POST", body: JSON.stringify(s) }),
   saveStrategy: (s: Strategy) =>
     s.id
       ? request(`/strategies/${s.id}`, { method: "PUT", body: JSON.stringify(s) })

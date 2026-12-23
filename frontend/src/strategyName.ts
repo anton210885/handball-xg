@@ -58,6 +58,15 @@ function condition(text: string): string {
   return t.length > 34 ? t.slice(0, 33) + "…" : t;
 }
 
+/** Name einer Variante: Name der Hauptstrategie (ohne Version) + zusätzliche Bedingungen. */
+export function variantName(parent: string, extra: string[], existing: string[] = []): string {
+  const more = extra.length > 2 ? ` +${extra.length - 2}` : "";
+  const base = `${parent.replace(/ · v\d+$/, "")} + ${extra.slice(0, 2).map(condition).join(" + ")}${more}`;
+  let name = base;
+  for (let i = 2; existing.includes(name); i++) name = `${base} · v${i}`;
+  return name;
+}
+
 export function suggestName(market: string, rules: Rule[], existing: string[] = []): string {
   const parts: string[] = [MARKET[market] ?? market.toUpperCase()];
 

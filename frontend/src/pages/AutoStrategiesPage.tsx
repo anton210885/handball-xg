@@ -124,8 +124,8 @@ function existingFor(r: GridRow, market: string, list: SavedRange[], o?: Origin)
 }
 
 /** Status für die Navigation in den Baukasten: Entwurf plus Spielauswahl (Gruppe, Liga, Saisons). */
-const builderState = (draft: Strategy, o: Origin) =>
-  ({ draft, filter: { gender: o.gender, league: o.league, seasons: o.seasons, excludeErrors: o.excludeErrors } });
+const builderState = (draft: Strategy, o: Origin, main?: Strategy) =>
+  ({ draft, main, filter: { gender: o.gender, league: o.league, seasons: o.seasons, excludeErrors: o.excludeErrors } });
 
 /** Zeile mit Wetten, Treffer, Ø Quote, Profit, Rendite aus Rohsummen. */
 function SumCells({ s }: { s: GridSums }) {
@@ -180,7 +180,7 @@ function MetricInfluence({ strategy, bets, compIds, excludeErrors, names, origin
         <b className={tone(m.total.profit)}>{signed(m.total.profit)}</b><div className="tiny muted">{roiText(m.total.roi)} · {m.total.bets} W.</div></td>
       <td title={m.light_reason}><span style={{ color: LIGHT[m.light][1], fontSize: 16 }}>{LIGHT[m.light][0]}</span></td>
       <td><button className="secondary small-btn" title="Strategie mit dieser zusätzlichen Bedingung im Baukasten öffnen"
-        onClick={() => navigate("/strategien", { state: builderState({ ...strategy, rules: [...strategy.rules, { formula: m.formula }] }, origin) })}>Baukasten</button></td>
+        onClick={() => navigate("/strategien", { state: builderState({ ...strategy, name: "", rules: [...strategy.rules, { formula: m.formula }] }, origin) })}>Baukasten</button></td>
     </tr>
     {isOpen && (
       <tr className="second-row"><td colSpan={r.test_season ? 8 : 7}>
@@ -288,7 +288,7 @@ function SecondMetric({ strategy, first, compIds, excludeErrors, names, origin }
                     <td className={`num ${tone(diff)}`}>{signed(diff)}</td>
                     <td title={m.light_reason}><span style={{ color: LIGHT[m.light][1], fontSize: 16 }}>{LIGHT[m.light][0]}</span></td>
                     <td><button className="secondary small-btn" title="Strategie mit beiden Bedingungen im Baukasten öffnen"
-                      onClick={() => navigate("/strategien", { state: builderState({ ...base, rules: [...base.rules, { formula: m.formula }] }, origin) })}>Baukasten</button></td>
+                      onClick={() => navigate("/strategien", { state: builderState({ ...base, name: "", rules: [...base.rules, { formula: m.formula }] }, origin, base) })}>Baukasten</button></td>
                   </tr>
                 );
               })}
