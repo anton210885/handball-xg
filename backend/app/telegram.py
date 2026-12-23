@@ -13,7 +13,7 @@ import html
 import logging
 import os
 from collections import defaultdict
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import httpx
 from sqlalchemy import select
@@ -81,11 +81,16 @@ def set_selection(session: Session, mode: str, ids: list[int]):
 
 def strategy_choices(session: Session) -> dict:
     """Alle aktiven Strategien mit Ampel und ob sie derzeit per Telegram kommen."""
+    from .strategies import league_id
     ctx = Context(session)
+    # Bilanz je Liga nur für Ligen, die gerade in den Prognosen stehen (sonst wird die Antwort unnötig groß)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    current = {league_id(g.competition) for g in ctx.upcoming() if now - timedelta(days=2) < g.start_moscow < now + timedelta(days=5)}
     out = []
     for s in session.scalars(select(Strategy).where(Strategy.archived.is_not(True))):
         lt = ctx.light(s)
         out.append({"id": s.id, "name": s.name, "market": s.market, "light": lt["light"], "roi": lt["roi"], "bets": lt["bets"], "goals": lt.get("goals"),
+                    "leagues": {k: v for k, v in (lt.get("leagues") or {}).items() if k in current},
                     "selected": s.id in ctx.selected, "sent": _visible(ctx, s)})
     order = {"green": 0, "yellow": 1, "red": 2, "grey": 3}
     out.sort(key=lambda r: (order.get(r["light"], 9), r["market"], r["name"]))
@@ -261,9 +266,9 @@ class Context:
                     r = strategies.backtest(s, self.rows)
                     rated = strategies.rate(r["details"], r["stake"], self.test_season)
                     _LIGHT_CACHE[key] = {"light": rated["light"], "roi": rated["total"]["roi"], "bets": rated["total"]["bets"],
-                                         "goals": r["goals"]}
+                                         "goals": r["goals"], "leagues": strategies.by_league(r["details"], r["stake"])}
                 except Exception:
-                    _LIGHT_CACHE[key] = {"light": "grey", "roi": None, "bets": 0, "goals": None}
+                    _LIGHT_CACHE[key] = {"light": "grey", "roi": None, "bets": 0, "goals": None, "leagues": {}}
             self._lights[s.id] = _LIGHT_CACHE[key]
         return self._lights[s.id]
 

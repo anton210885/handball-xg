@@ -311,8 +311,10 @@ export type HapiQueue = {
     match: string | null; score: string | null; date: string | null }[];
 };
 
+export type LeagueResult = { bets: number; wins: number; losses: number; pushes: number; hit_rate: number | null; profit: number; roi: number | null };
 export type TelegramStrategy = {
-  id: number; name: string; market: string; light: string; roi: number | null; bets: number; goals?: GoalStats | null; selected: boolean; sent: boolean;
+  id: number; name: string; market: string; light: string; roi: number | null; bets: number; goals?: GoalStats | null;
+  leagues?: Record<string, LeagueResult & { seasons: (LeagueResult & { season: string })[] }>; selected: boolean; sent: boolean;
 };
 
 export const api = {

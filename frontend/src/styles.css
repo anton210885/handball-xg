@@ -429,6 +429,8 @@ td .tip-line { padding: 1px 0; }
 .game-card:first-child { border-top: 0; padding-top: 0; }
 .game-card.has-tip { border-left: 3px solid var(--good); padding-left: 8px; margin-left: -11px; }
 .game-card .tip-line { padding: 4px 0; }
+.tip-line .league-line { padding-left: 14px; white-space: normal; }
+td .tip-line .league-line { white-space: nowrap; }
 .card-stats { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin-top: 4px; }
 .strat-group { padding-bottom: 6px; }
 .strat-head { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 0 0 6px; color: inherit;

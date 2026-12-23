@@ -1200,6 +1200,7 @@ def predictions(competition_id: int | None = None, days: int | None = Query(defa
                  **dict(zip(("line", "odds"), verify_snapshot(s.market, r["features"])))}
                 for s in strats if strategies.strategy_matches(s, r["features"])]
         out.append({**game_dict(r["game"], sums, r["features"]), "strategies": hits,
+                    "league_key": strategies.league_id(r["game"].competition),
                     "medians": medians_for(medians, r["game"]), "streaks": streak_of(r["game"])})
     return out
 

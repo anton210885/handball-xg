@@ -257,6 +257,28 @@ def by_season(bets: list[dict], stake: float = 1.0) -> list[dict]:
     return [{"season": k, **summarize(v, stake)} for k, v in sorted(groups.items())]
 
 
+def league_id(comp) -> str:
+    """Schlüssel einer Liga über alle Saisons („Land · Liga|men“)."""
+    from .pregame import league_label
+    return f"{league_label(comp)}|{comp.gender}"
+
+
+def by_league(bets: list[dict], stake: float = 1.0) -> dict[str, dict]:
+    """Bilanz je Liga über alle Saisons, dazu die einzelnen Saisons."""
+    keys = ("bets", "wins", "losses", "pushes", "hit_rate", "profit", "roi")
+    groups = defaultdict(lambda: defaultdict(list))
+    for b in bets:
+        g = b["row"]["game"]
+        groups[league_id(g.competition)][season_of(g)].append(b)
+
+    def short(items):
+        s = summarize(items, stake)
+        return {k: round(s[k], 4) if isinstance(s[k], float) else s[k] for k in keys}
+    return {lg: {**short([b for v in seasons.values() for b in v]),
+                 "seasons": [{"season": k, **short(seasons[k])} for k in sorted(seasons, key=season_order)]}
+            for lg, seasons in groups.items()}
+
+
 def goal_stats(bets: list[dict]) -> dict | None:
     """Median, Minimum und Maximum der Tore (Heim, Gast, gesamt) in den Spielen, auf die eine Strategie gewettet hätte."""
     scores = [(g.home_score, g.away_score) for g in (b["row"]["game"] for b in bets) if g.home_score is not None and g.away_score is not None]
