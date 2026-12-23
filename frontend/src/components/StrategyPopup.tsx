@@ -4,6 +4,7 @@ import { api, Rule } from "../api";
 import { describe, Names } from "./ConditionEditor";
 import { dateTime, fmt } from "../labels";
 import { useLoad } from "../useLoad";
+import { GoalKpis } from "./GoalStatsView";
 
 const ruleText = (r: Rule): string =>
   (r as any).formula ?? `${(r as any).feature} ${(r as any).op} ${(r as any).value}`;
@@ -92,6 +93,8 @@ export default function StrategyPopup({ id, onClose }: { id: number; onClose: ()
             ) : <div className="muted small">{live.error ?? "Lade …"}</div>}
           </div>
         </div>
+
+        <GoalKpis g={bt?.goals} />
 
         {open.length > 0 && (
           <>

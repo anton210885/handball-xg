@@ -85,7 +85,7 @@ def strategy_choices(session: Session) -> dict:
     out = []
     for s in session.scalars(select(Strategy).where(Strategy.archived.is_not(True))):
         lt = ctx.light(s)
-        out.append({"id": s.id, "name": s.name, "market": s.market, "light": lt["light"], "roi": lt["roi"], "bets": lt["bets"],
+        out.append({"id": s.id, "name": s.name, "market": s.market, "light": lt["light"], "roi": lt["roi"], "bets": lt["bets"], "goals": lt.get("goals"),
                     "selected": s.id in ctx.selected, "sent": _visible(ctx, s)})
     order = {"green": 0, "yellow": 1, "red": 2, "grey": 3}
     out.sort(key=lambda r: (order.get(r["light"], 9), r["market"], r["name"]))
@@ -260,9 +260,10 @@ class Context:
                 try:
                     r = strategies.backtest(s, self.rows)
                     rated = strategies.rate(r["details"], r["stake"], self.test_season)
-                    _LIGHT_CACHE[key] = {"light": rated["light"], "roi": rated["total"]["roi"], "bets": rated["total"]["bets"]}
+                    _LIGHT_CACHE[key] = {"light": rated["light"], "roi": rated["total"]["roi"], "bets": rated["total"]["bets"],
+                                         "goals": r["goals"]}
                 except Exception:
-                    _LIGHT_CACHE[key] = {"light": "grey", "roi": None, "bets": 0}
+                    _LIGHT_CACHE[key] = {"light": "grey", "roi": None, "bets": 0, "goals": None}
             self._lights[s.id] = _LIGHT_CACHE[key]
         return self._lights[s.id]
 

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { RatePart, StrategyRateResult, StrategyRating } from "../api";
 import { pct } from "../labels";
+import { GoalCell } from "./GoalStatsView";
 
 type Light = StrategyRating["light"];
 const LIGHTS: { key: Light; label: string; color: string; icon: string; help: string }[] = [
@@ -70,6 +71,9 @@ export default function StrategyRatings({ data, markets, onPick, onTestSeason }:
           <th>Ampel · Strategie</th><th>Markt</th><th className="num" title="Anzahl Bedingungen – je mehr, desto eher nur an die Vergangenheit angepasst">Bed.</th>
           <th className="num">Rendite gesamt</th>
           {test && <><th className="num">Lern-Saisons</th><th className="num">Prüf-Saison {test}</th></>}
+          <th className="num" title="Tore des Heimteams in den Spielen der Strategie: Median, darunter Minimum–Maximum">Tore Heim</th>
+          <th className="num" title="Tore des Gastteams in den Spielen der Strategie: Median, darunter Minimum–Maximum">Tore Gast</th>
+          <th className="num" title="Gesamttore in den Spielen der Strategie: Median, darunter Minimum–Maximum">Tore gesamt</th>
           <th className="num">offen</th>
         </tr></thead>
         <tbody>{shown.map(s => {
@@ -84,6 +88,9 @@ export default function StrategyRatings({ data, markets, onPick, onTestSeason }:
             <td className={`num ${(s.rules ?? 0) >= 5 ? "neg" : ""}`} title={(s.rules ?? 0) >= 5 ? "Viele Bedingungen: Gefahr, dass sie nur zur Vergangenheit passt" : undefined}>{s.rules ?? "–"}</td>
             <Roi p={s.total} range />
             {test && <><Roi p={s.train} /><Roi p={s.test} /></>}
+            <GoalCell m={s.goals?.home} lo={s.goals?.home_min} hi={s.goals?.home_max} />
+            <GoalCell m={s.goals?.away} lo={s.goals?.away_min} hi={s.goals?.away_max} />
+            <GoalCell m={s.goals?.total} lo={s.goals?.total_min} hi={s.goals?.total_max} />
             <td className="num">{s.open || ""}</td>
           </tr>;
         })}</tbody>

@@ -6,6 +6,7 @@ import math
 import operator
 from collections import defaultdict
 from functools import lru_cache
+from statistics import median
 
 from .config import DEFAULT_ODDS
 
@@ -256,6 +257,17 @@ def by_season(bets: list[dict], stake: float = 1.0) -> list[dict]:
     return [{"season": k, **summarize(v, stake)} for k, v in sorted(groups.items())]
 
 
+def goal_stats(bets: list[dict]) -> dict | None:
+    """Median, Minimum und Maximum der Tore (Heim, Gast, gesamt) in den Spielen, auf die eine Strategie gewettet hätte."""
+    scores = [(g.home_score, g.away_score) for g in (b["row"]["game"] for b in bets) if g.home_score is not None and g.away_score is not None]
+    if not scores:
+        return None
+    out = {"games": len(scores)}
+    for key, values in (("home", [h for h, _ in scores]), ("away", [a for _, a in scores]), ("total", [h + a for h, a in scores])):
+        out.update({key: median(values), f"{key}_min": min(values), f"{key}_max": max(values)})
+    return out
+
+
 def backtest(strategy, rows: list[dict]) -> dict:
     bets, open_games = [], []
     stake = getattr(strategy, "stake", None) or 1.0
@@ -277,6 +289,7 @@ def backtest(strategy, rows: list[dict]) -> dict:
         "stake": stake,
         "total_staked": len(bets) * stake,
         "by_season": by_season(bets, stake),
+        "goals": goal_stats(bets),
         "details": bets,
         "open": open_games,
     }

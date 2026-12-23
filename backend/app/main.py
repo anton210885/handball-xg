@@ -948,7 +948,7 @@ def strategies_rate(body: StrategyRateIn, session: Session = Depends(get_session
             out.append({"id": s.id, "name": s.name, "market": s.market, "error": str(ex), "light": "grey", "light_reason": str(ex)})
             continue
         rated = strategies.rate(r["details"], r["stake"], test_season)
-        out.append({"id": s.id, "name": s.name, "market": s.market, "rules": len(s.rules or []), "open": len(r["open"]),
+        out.append({"id": s.id, "name": s.name, "market": s.market, "rules": len(s.rules or []), "open": len(r["open"]), "goals": r["goals"],
                     "stake": r["stake"], "total": short(rated["total"]), "train": short(rated["train"]),
                     "test": short(rated["test"]), "light": rated["light"], "light_reason": rated["light_reason"]})
     out.sort(key=lambda x: (order[x["light"]], -((x.get("total") or {}).get("roi") or -9)))
@@ -1076,9 +1076,9 @@ def _strategies_stats(session: Session) -> dict:
         if key not in cache:
             try:
                 r = strategies.backtest(s, filtered)
-                cache[key] = {"bets": r["bets"], "profit": _num(r["profit"]), "roi": _num(r["roi"], 3)}
+                cache[key] = {"bets": r["bets"], "profit": _num(r["profit"]), "roi": _num(r["roi"], 3), "goals": r["goals"]}
             except strategies.FormulaError:
-                cache[key] = {"bets": 0, "profit": None, "roi": None}
+                cache[key] = {"bets": 0, "profit": None, "roi": None, "goals": None}
         out[s.id] = cache[key]
     return out
 

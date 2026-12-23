@@ -7,6 +7,7 @@ import { fmt } from "../labels";
 import { useLoad } from "../useLoad";
 import { usePersistentState } from "../usePersistentState";
 import { MissingLinesNotice } from "../components/MissingLines";
+import { GoalLine } from "../components/GoalStatsView";
 import StageTag from "../components/StageTag";
 import StrategyPopup from "../components/StrategyPopup";
 
@@ -354,6 +355,7 @@ function StrategyView({ games, days, comp, lights, records, onStrategy }: {
                     {rec.open ? ` · ${rec.open} offen` : ""}</>
                 ) : <span className="muted">Verifikator: noch keine abgerechneten Tipps</span>}
               </div>
+              <GoalLine g={l?.goals} />
             </button>
             {tips.map(({ g, h }) => (
               <div key={g.id} className="strat-tip">

@@ -222,10 +222,13 @@ export type DataChecks = {
   entries: { game_id: number; check: string; severity: string; detail: string; game: Record<string, any> }[];
 };
 export type Meta = { feature_details?: Record<string, MetricDetails>; features: Record<string, string>; markets: Record<string, string>; ops: string[]; legacy_names: string[]; line_ranges?: [number, number][]; odds_ranges?: [number, number][]; hdp_ranges?: [number, number][] };
+/** Tore in den Spielen einer Strategie: Median, Minimum, Maximum */
+export type GoalStats = { games: number; home: number; home_min: number; home_max: number; away: number; away_min: number; away_max: number;
+  total: number; total_min: number; total_max: number };
 export type RatePart = { bets: number; hit_rate: number | null; profit: number; roi: number | null; roi_low: number | null; roi_high: number | null; avg_odds: number | null };
 export type StrategyRating = {
   id: number; name: string; market: string; rules?: number; open?: number; stake?: number; error?: string;
-  total?: RatePart; train?: RatePart | null; test?: RatePart | null; light: "green" | "yellow" | "red" | "grey"; light_reason: string;
+  goals?: GoalStats | null; total?: RatePart; train?: RatePart | null; test?: RatePart | null; light: "green" | "yellow" | "red" | "grey"; light_reason: string;
 };
 export type StrategyRateResult = { seasons: string[]; test_season: string | null; games: number; strategies: StrategyRating[] };
 export type StrategySummary = {
@@ -259,6 +262,7 @@ export type Backtest = {
   hit_rate: number | null;
   profit: number;
   roi: number | null;
+  goals?: GoalStats | null;
   details: (Game & { result: string; odds: number; profit: number })[];
   open: Game[];
 };
@@ -308,7 +312,7 @@ export type HapiQueue = {
 };
 
 export type TelegramStrategy = {
-  id: number; name: string; market: string; light: string; roi: number | null; bets: number; selected: boolean; sent: boolean;
+  id: number; name: string; market: string; light: string; roi: number | null; bets: number; goals?: GoalStats | null; selected: boolean; sent: boolean;
 };
 
 export const api = {
@@ -388,7 +392,7 @@ export const api = {
       ? request(`/strategies/${s.id}`, { method: "PUT", body: JSON.stringify(s) })
       : request<{ id: number }>("/strategies", { method: "POST", body: JSON.stringify(s) }),
   deleteStrategy: (id: number) => request(`/strategies/${id}`, { method: "DELETE" }),
-  strategyStats: () => request<Record<string, { bets: number; profit: number | null; roi: number | null }>>("/strategies/stats"),
+  strategyStats: () => request<Record<string, { bets: number; profit: number | null; roi: number | null; goals?: GoalStats | null }>>("/strategies/stats"),
   archiveStrategies: (ids: number[], archived = true) =>
     request<{ changed: number; open_picks_removed: number }>("/strategies/archive", { method: "POST", body: JSON.stringify({ ids, archived }) }),
   backtest: (s: Strategy, competition_ids: number[], excludeErrors = false) =>
