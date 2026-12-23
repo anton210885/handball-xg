@@ -223,6 +223,8 @@ function MetricInfluence({ strategy, bets, compIds, excludeErrors, names, origin
   );
 }
 
+type SecondSort = "rank" | "learn" | "test" | "total";
+
 /** Zweite Metrik: die erste bleibt als feste Bedingung, dazu je weiterer Metrik die beste Schwelle – alles verglichen mit „nur die erste“. */
 function SecondMetric({ strategy, first, compIds, excludeErrors, names, origin }: {
   strategy: Strategy; first: GridMetric; compIds: number[]; excludeErrors: boolean; names: Names; origin: Origin;
@@ -230,6 +232,7 @@ function SecondMetric({ strategy, first, compIds, excludeErrors, names, origin }
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [all, setAll] = useState(false);
+  const [sort, setSort] = usePersistentState<SecondSort>("auto.secondSort", "rank");
   const base: Strategy = { ...strategy, rules: [...strategy.rules, { formula: first.formula }] };
   const minBets = Math.max(10, Math.min(30, Math.floor(first.learn.bets / 4)));
   const d = useLoad(() => api.strategyThresholds(base, compIds, excludeErrors, null, minBets, [], 1000),
@@ -249,7 +252,15 @@ function SecondMetric({ strategy, first, compIds, excludeErrors, names, origin }
   const ranked = everything.filter((x) => !x.copy);
   const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const found = (words.length ? everything : ranked).filter(({ m }) => { const t = `${m.name} ${nameLabel(m.name, names)}`.toLowerCase(); return words.every((w) => t.includes(w)); });
-  const shown = all || words.length ? found : found.slice(0, 10);
+  // Sortiert wird die ganze Liste, erst danach auf die ersten 10 gekürzt; ohne Prüf-Saison gilt der Rang
+  const by = sort === "test" && !r.test_season ? "rank" : sort;
+  const value = (m: GridMetric) => (by === "total" ? m.total.profit : by === "learn" ? m.learn.roi : m.test?.bets ? m.test.roi : null) ?? -Infinity;
+  const sorted = by === "rank" ? found : [...found].sort((a, b) => { const x = value(a.m), y = value(b.m); return x === y ? a.rank - b.rank : y > x ? 1 : -1; });
+  const shown = all || words.length ? sorted : sorted.slice(0, 10);
+  const th = (k: SecondSort, label: string, title: string) => { const active = by === k; return (
+    <th className={`num sortable${active ? " sorted" : ""}`} title={title} aria-sort={active ? (k === "rank" ? "ascending" : "descending") : undefined}>
+      <button className="th-btn" onClick={() => setSort(k)}>{label}{active ? (k === "rank" ? " ▲" : " ▼") : ""}</button></th>
+  ); };
   const better = ranked.filter(({ m }) => m.total.profit > r.base.total.profit).length;
   const cell = (p: { roi: number | null; bets: number } | null, of?: number) => (
     <td className="num">{p?.bets ? <span className={tone(p.roi)}>{roiText(p.roi)}</span> : "–"}<div className="tiny muted">{p?.bets ?? 0}{of !== undefined ? ` von ${of}` : ""} W.</div></td>
@@ -268,8 +279,11 @@ function SecondMetric({ strategy, first, compIds, excludeErrors, names, origin }
           </div>
           <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Metrik suchen …" aria-label="Zweite Metrik suchen" style={{ marginBottom: 6, maxWidth: 260 }} />
           <table>
-            <thead><tr><th className="num">Rang</th><th>Zweite Bedingung</th><th className="num">Lern-Saisons</th>{r.test_season && <th className="num">Prüf-Saison</th>}
-              <th className="num">Profit gesamt</th><th className="num" title="Profit gesamt mit beiden Metriken minus nur mit der ersten">Unterschied</th><th>Ampel</th><th></th></tr></thead>
+            <thead><tr>{th("rank", "Rang", "Nach Rang sortieren: meister Profit auf den Lern-Saisons zuerst")}<th>Zweite Bedingung</th>
+              {th("learn", "Lern-Saisons", "Nach Rendite der Lern-Saisons sortieren")}
+              {r.test_season && th("test", "Prüf-Saison", "Nach Rendite der Prüf-Saison sortieren")}
+              {th("total", "Profit gesamt", "Nach Profit über alle Saisons sortieren")}
+              <th className="num" title="Profit gesamt mit beiden Metriken minus nur mit der ersten (gleiche Reihenfolge wie Profit gesamt)">Unterschied</th><th>Ampel</th><th></th></tr></thead>
             <tbody>
               <tr className="funnel-normal">
                 <td></td><td><b>Nur die erste Metrik</b></td>{cell(r.base.learn)}{r.test_season && cell(r.base.test)}
@@ -296,7 +310,7 @@ function SecondMetric({ strategy, first, compIds, excludeErrors, names, origin }
             </tbody>
           </table>
           {!words.length && ranked.length > 10 && (
-            <button className="link-btn small" onClick={() => setAll(!all)}>{all ? "nur die besten 10" : `alle ${ranked.length} zeigen`}</button>
+            <button className="link-btn small" onClick={() => setAll(!all)}>{all ? "nur die ersten 10" : `alle ${ranked.length} zeigen`}</button>
           )}
         </>
       )}
