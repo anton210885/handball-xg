@@ -1201,8 +1201,10 @@ def predictions(competition_id: int | None = None, days: int | None = Query(defa
         rows = [r for r in feat.cached_all_game_features(session) if today <= r["game"].start_moscow < end]
     else:
         rows = feat.all_game_features(session, competition_id)
+    from . import families
     from .verify import _snapshot as verify_snapshot
     strats = session.scalars(select(Strategy).where(Strategy.archived.isnot(True))).all()
+    cover = families.coverage(strats)
     sums = _xg_sums(session)
     all_rows = feat.cached_all_game_features(session)
     medians = goal_medians(all_rows, {r["game"].competition_id for r in rows})
@@ -1214,6 +1216,10 @@ def predictions(competition_id: int | None = None, days: int | None = Query(defa
         hits = [{"id": s.id, "name": s.name, "market": s.market,
                  **dict(zip(("line", "odds"), verify_snapshot(s.market, r["features"])))}
                 for s in strats if strategies.strategy_matches(s, r["features"])]
+        present = {h["id"] for h in hits}
+        for h in hits:  # Hauptstrategien mit Tipp auf dasselbe Spiel, die nächste zuerst
+            h["above"] = [{"id": c["id"], "text": families.extra_text(c["extra"]), "full": families.extra_text(c["extra"], 99)}
+                          for c in cover.get(h["id"], []) if c["id"] in present]
         out.append({**game_dict(r["game"], sums, r["features"]), "strategies": hits,
                     "league_key": strategies.league_id(r["game"].competition),
                     "medians": medians_for(medians, r["game"]), "streaks": streak_of(r["game"])})

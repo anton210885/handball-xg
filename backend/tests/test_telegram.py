@@ -159,3 +159,15 @@ def test_only_selected_strategies(db):
     assert telegram.selection(db) == ("lights", {2, 3})
     with pytest.raises(ValueError):
         telegram.set_selection(db, "alle", [])
+
+
+def test_variant_is_listed_under_its_main_strategy(db):
+    db.get(Strategy, 1).rules = [{"formula": "pred_total >= 58"}]
+    db.get(Strategy, 3).rules = [{"formula": "pred_total >= 58"}, {"formula": "home < 1.9"}]
+    db.commit()
+    out = []
+    telegram.notify(db, datetime(2026, 12, 17, 7, 30), sender=out.append)
+    pick, daily = out[0], next(m for m in out if "Tipps heute" in m)
+    assert "Strategien (1 + 1 Variante)" in pick and " • #1 OVER grün" in pick
+    assert "    ↳ auch #3: + Quote Heimsieg &lt; 1,9 (" in pick and " • #3" not in pick
+    assert "#1 (auch #3)" in daily

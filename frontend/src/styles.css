@@ -466,3 +466,5 @@ td .tip-line .league-line { white-space: nowrap; }
 /* Strategie-Liste: Varianten unter der Hauptstrategie */
 .saved-variant { border-left: 2px solid var(--accent); }
 .saved-fullname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+.tip-line.tip-variant { padding: 0 0 3px 14px; }
+td .tip-line.tip-variant { white-space: normal; min-width: 210px; }

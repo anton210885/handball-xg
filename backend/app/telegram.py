@@ -369,17 +369,32 @@ def _visible(ctx: Context, strategy: Strategy) -> bool:
     return "all" in LIGHTS or ctx.light(strategy)["light"] in LIGHTS
 
 
+def _grouped(picks: list[tuple[StrategyPick, Strategy]]) -> list[tuple[Strategy, list[tuple[Strategy, list[str]]]]]:
+    """Strategien eines Spiels: Varianten unter ihrer Hauptstrategie."""
+    from .families import coverage, grouped
+    by_id = {s.id: s for _, s in picks}
+    ids = sorted(by_id)
+    return [(by_id[h], [(by_id[v], extra) for v, extra in variants]) for h, variants in grouped(ids, coverage([by_id[i] for i in ids]))]
+
+
 def pick_message(ctx: Context, game: Game, picks: list[tuple[StrategyPick, Strategy]]) -> str:
     h, a = html.escape(game.home_team.name), html.escape(game.away_team.name)
     lines = [f"🔔 <b>Neuer Tipp</b> · {html.escape(_league(game))}", f"<b>{h} – {a}</b>", f"🕓 {_when(game)}", ""]
     bets = sorted({(p.market, p.line, p.odds) for p, _ in picks}, key=lambda x: str(x))
     for market, line, odds in bets:
         lines.append(f"🎯 <b>{_bet_text(market, line, odds)}</b>")
-    lines.append(f"📋 Strategien ({len(picks)}):")
-    for p, s in sorted(picks, key=lambda x: x[1].id):
+    def rating(s: Strategy) -> str:
         lt = ctx.light(s)
         roi = f"{'+' if (lt['roi'] or 0) >= 0 else ''}{_num((lt['roi'] or 0) * 100)} %" if lt["roi"] is not None else "–"
-        lines.append(f" • #{s.id} {html.escape(s.name)} ({LIGHT.get(lt['light'], '')} {roi}, {lt['bets']} W.)")
+        return f"({LIGHT.get(lt['light'], '')} {roi}, {lt['bets']} W.)"
+    from .families import extra_text
+    groups = _grouped(picks)
+    count = sum(len(v) for _, v in groups)
+    lines.append(f"📋 Strategien ({len(groups)}{f' + {count} ' + ('Variante' if count == 1 else 'Varianten') if count else ''}):")
+    for s, variants in groups:
+        lines.append(f" • #{s.id} {html.escape(s.name)} {rating(s)}")
+        for v, extra in variants:
+            lines.append(f"    ↳ auch #{v.id}: {html.escape(extra_text(extra))} {rating(v)}")
     fc = ctx.forecast(game, {p.market for p, _ in picks})
     if fc:
         lines.append(f"📊 Prognose: {fc}")
@@ -392,7 +407,8 @@ def daily_message(items: list[tuple[Game, list[tuple[StrategyPick, Strategy]]]],
     lines = [f"📅 <b>Tipps heute</b> · {WEEKDAY[day.weekday()]} {day:%d.%m.} ({len(items)})", ""]
     for game, picks in sorted(items, key=lambda x: x[0].start_moscow):
         bets = ", ".join(sorted({_bet_text(p.market, p.line, p.odds) for p, _ in picks}))
-        ids = ", ".join(f"#{s.id}" for _, s in sorted(picks, key=lambda x: x[1].id))
+        ids = ", ".join(f"#{s.id}" + (f" (auch {', '.join(f'#{v.id}' for v, _ in variants)})" if variants else "")
+                        for s, variants in _grouped(picks))
         lines.append(f"{kickoff_swiss(game):%H:%M} <b>{html.escape(game.home_team.name)} – {html.escape(game.away_team.name)}</b>")
         lines.append(f'   {bets} · {ids} · <a href="{bahigo_url(game)}">Bahigo</a>')
     lines += ["", f'🔗 <a href="{APP_URL}/">Prognosen öffnen</a>']

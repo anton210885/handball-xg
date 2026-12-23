@@ -26,7 +26,9 @@ const LIGHT_ORDER: Record<string, number> = { green: 0, yellow: 1, red: 2, grey:
 const LIGHT_COLOR: Record<string, string> = { green: "var(--good)", yellow: "#d4a017", red: "var(--bad)", grey: "var(--muted)" };
 const LIGHT_NAME: Record<string, string> = { green: "grün", yellow: "gelb", red: "rot", grey: "grau" };
 
-type Hit = { id: number; name: string; market: string; line: number | null; odds: number | null };
+type Above = { id: number; text: string; full: string };
+type Hit = { id: number; name: string; market: string; line: number | null; odds: number | null; above?: Above[] };
+type Tip = { h: Hit; variants: { h: Hit; above: Above }[] };
 type Medians = {
   home: number | null; home_min: number | null; home_max: number | null;
   away: number | null; away_min: number | null; away_max: number | null;
@@ -145,6 +147,19 @@ function LeagueLine({ light, g, seasons = false }: { light: Light; g: PredGame; 
   );
 }
 
+/** Tipps eines Spiels: Varianten unter ihrer Hauptstrategie – es ist dieselbe Wette, kein zusätzlicher Tipp.
+ *  Ist die Hauptstrategie ausgefiltert, übernimmt die nächste sichtbare. */
+function groupTips(hits: Hit[]): Tip[] {
+  const shown = new Set(hits.map((h) => h.id));
+  const heads = new Map<number, Tip>();
+  for (const h of hits) if (!h.above?.some((a) => shown.has(a.id))) heads.set(h.id, { h, variants: [] });
+  for (const h of hits) {
+    const above = heads.has(h.id) ? undefined : h.above?.find((a) => heads.has(a.id));
+    if (above) heads.get(above.id)!.variants.push({ h, above });
+  }
+  return [...heads.values()];
+}
+
 function Dot({ light }: { light: Light }) {
   if (!light) return <span className="muted">●</span>;
   return <span style={{ color: LIGHT_COLOR[light.light] }} title={`Ampel ${LIGHT_NAME[light.light] ?? light.light}`}>●</span>;
@@ -258,6 +273,26 @@ function TipLine({ h, g, light, record, onStrategy, showName = true }: { h: Hit;
   );
 }
 
+/** Alle Tipps eines Spiels, Varianten als Zusatzzeile. */
+function Tips({ g, lights, records, onStrategy, showName = true }: { g: PredGame; lights: Record<number, TelegramStrategy>; records: Record<number, VerifyRow>; onStrategy: (id: number) => void; showName?: boolean }) {
+  return (
+    <>
+      {groupTips(g.strategies).map(({ h, variants }) => (
+        <div key={h.id}>
+          <TipLine h={h} g={g} light={lights[h.id]} record={records[h.id]} onStrategy={onStrategy} showName={showName} />
+          {variants.map(({ h: v, above }) => (
+            <button key={v.id} className="tip-line tip-variant" onClick={() => onStrategy(v.id)}
+              title={`#${v.id} ${v.name}\nVariante von #${h.id}: ${above.full}\nDieselbe Wette, kein zusätzlicher Tipp`}>
+              <span className="tiny">↳ <Dot light={lights[v.id]} /> auch #{v.id}{lights[v.id]?.sent ? " 📨" : ""} <span className="muted">{above.text}</span></span>
+              <LeagueLine light={lights[v.id]} g={g} />
+            </button>
+          ))}
+        </div>
+      ))}
+    </>
+  );
+}
+
 function GameCard({ g, c, lights, records, onStrategy }: { g: PredGame; c: Competition | undefined; lights: Record<number, TelegramStrategy>; records: Record<number, VerifyRow>; onStrategy: (id: number) => void }) {
   const f = g.features;
   const line = g.line;
@@ -266,7 +301,7 @@ function GameCard({ g, c, lights, records, onStrategy }: { g: PredGame; c: Compe
     <div className={"game-card" + (g.strategies.length ? " has-tip" : "")}>
       <div className="muted tiny">{g.start.slice(11, 16)} · {league(c)}</div>
       <div><Link to={`/spiele/${g.id}`}><b>{g.home.name} – {g.away.name}</b></Link> <StageTag game={g} /></div>
-      {g.strategies.map((h) => <TipLine key={h.id} h={h} g={g} light={lights[h.id]} record={records[h.id]} onStrategy={onStrategy} />)}
+      <Tips g={g} lights={lights} records={records} onStrategy={onStrategy} />
       <div className="card-stats small">
         <span>erw. <b>{fmt(f?.pred_total)}</b> Tore{hasLine && <> · Linie {fmt(line?.over_line)} <b className={sign(f?.pred_total_minus_line)}>{signed(f?.pred_total_minus_line)}</b></>}</span>
         <span className="muted">{fmt(f?.pred_home)} : {fmt(f?.pred_away)}</span>
@@ -314,7 +349,7 @@ function GameTable({ list, comp, lights, records, onStrategy }: { list: PredGame
                 <StreakBlock g={g} />
               </td>
               <td>
-                {g.strategies.map((h) => <TipLine key={h.id} h={h} g={g} light={lights[h.id]} record={records[h.id]} onStrategy={onStrategy} showName={false} />)}
+                <Tips g={g} lights={lights} records={records} onStrategy={onStrategy} showName={false} />
               </td>
               <td className="num">{fmt(g.features?.pred_home)}</td>
               <td className="num">{fmt(g.features?.pred_away)}</td>
@@ -384,6 +419,7 @@ function StrategyView({ games, days, comp, lights, records, onStrategy }: {
                 <div><Link to={`/spiele/${g.id}`}>{g.home.name} – {g.away.name}</Link></div>
                 <div className="small">
                   <b>{betText(h)}</b>
+                  {!!h.above?.length && <span className="muted" title={h.above[0].full}> · auch bei Hauptstrategie #{h.above[0].id}</span>}
                   {g.features?.pred_total !== undefined && g.features?.pred_total !== null && (
                     <span className="muted"> · erw. {fmt(g.features.pred_total)} Tore{g.line?.over_line != null && <> ({signed(g.features.pred_total_minus_line)})</>}</span>
                   )}

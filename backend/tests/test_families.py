@@ -55,3 +55,22 @@ def test_draft_relation_and_unreadable_formula():
     assert relation_of(S(None, "pred_margin >= 2", "tour >= 5"), [main])["parent"] == 1
     assert relation_of(S(None, "pred_margin >="), [main]) is None
     assert relation_of(S(None, "pred_margin >= 2", "tour >= 5"), [main], exclude=1)["parent"] is None
+
+
+def test_tips_on_one_game_are_grouped_under_the_main_strategy():
+    from app.families import coverage, grouped
+    main, a, b, twin, other = (S(4, "pred_margin >= 2"), S(1, "pred_margin >= 2", "tour >= 5"), S(9, "pred_margin >= 2", "tour >= 6", "over >= 57"),
+                               S(12, "tour >= 5", "pred_margin >= 2"), S(7, "away_avg_goals <= 30"))
+    cover = coverage([main, a, b, twin, other])
+    assert grouped([1, 4, 7, 9, 12], cover) == [(4, [(1, ["tour >= 5"]), (9, ["tour >= 6", "over >= 57"]), (12, ["tour >= 5"])]), (7, [])]
+    # Hauptstrategie nicht dabei (z. B. ausgeblendet): die nächste sichtbare übernimmt, gleiche zählt als eine
+    assert grouped([1, 9, 12], cover) == [(1, [(9, ["tour >= 6", "over >= 57"]), (12, [])])]
+    assert grouped([9], cover) == [(9, [])]
+
+
+def test_readable_conditions():
+    from app.families import extra_text, readable
+    assert readable("over>=57") == "Over-Linie ≥ 57" and readable('sex =="men"') == "nur Männer"
+    assert readable("(Home_avgXG + Away_avgXG) +7 >over") == "(Home_avgXG + Away_avgXG) +7 > over"
+    assert extra_text(["over >= 57", "tour >= 5.5", "home <= 2"]) == "+ Over-Linie ≥ 57 und Spieltag ≥ 5,5 (+1 weitere)"
+    assert extra_text([]) == "gleiche Bedingungen"

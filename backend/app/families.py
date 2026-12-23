@@ -214,3 +214,62 @@ def relation_of(draft, strategies: list, exclude: int | None = None) -> dict | N
     if child is None:
         return None
     return relation(child, [(o.id, c) for o in strategies if o.id != exclude and o.market == draft.market and not o.archived and (c := _safe(o))])
+
+
+def coverage(strategies: list) -> dict[int, list[dict]]:
+    """Je Strategie alle anderen aus der Liste, unter die sie gehört, die nächste zuerst: [{id, extra}].
+    Von genau gleichen Strategien gilt die mit der kleinsten Nummer als Hauptstrategie (extra leer)."""
+    conds = {s.id: _safe(s) for s in strategies}
+    out = {}
+    for s in strategies:
+        child, found = conds[s.id], []
+        for o in strategies:
+            parent = conds[o.id]
+            if o.id == s.id or o.market != s.market or not child or not parent or not covers(parent, child):
+                continue
+            extra = list(dict.fromkeys(c.text for c in child if not any(p.implies(c) for p in parent)))
+            if extra or o.id < s.id:
+                found.append((-len(parent), o.id, extra))
+        if found:
+            out[s.id] = [{"id": sid, "extra": extra} for _, sid, extra in sorted(found, key=lambda x: x[:2])]
+    return out
+
+
+def grouped(ids: list[int], cover: dict[int, list[dict]]) -> list[tuple[int, list[tuple[int, list[str]]]]]:
+    """Strategien mit Tipp auf dasselbe Spiel: [(Hauptstrategie, [(Variante, zusätzliche Bedingungen), …]), …].
+    Hauptstrategie ist jede, unter deren Oberstrategien keine andere aus der Liste ist."""
+    present = set(ids)
+    heads = {i: [] for i in ids if not any(c["id"] in present for c in cover.get(i, []))}
+    for i in ids:
+        if i not in heads:
+            c = next(c for c in cover[i] if c["id"] in heads)
+            heads[c["id"]].append((i, c["extra"]))
+    return list(heads.items())
+
+
+_SIMPLE = r"\s*([A-Za-z_]\w*)\s*(>=|<=|==|>|<)\s*(-?\d+(?:\.\d+)?)\s*"
+_WORDS = {"sex == 'men'": "nur Männer", "sex == 'women'": "nur Frauen", "tour < 40": "ohne KO-Spiele", "tour == 40": "nur KO-Spiele"}
+_NAMES = {"home": "Quote Heimsieg", "away": "Quote Auswärtssieg", "Draw": "Quote Unentschieden", "over": "Over-Linie", "hdp": "Handicap", "tour": "Spieltag"}
+
+
+def readable(formula: str) -> str:
+    """„home_rest_days >= 4“ → „Heim: Tage seit dem letzten Spiel ≥ 4“; Formeln mit Rechnung bleiben fast wörtlich."""
+    import re
+    from .features import FEATURES
+    normal = " ".join(re.sub(r"(==|>=|<=|(?<![<>=])[<>](?!=))", r" \1 ", formula).replace('"', "'").split())
+    if normal in _WORDS:
+        return _WORDS[normal]
+    sign = lambda t: t.replace(">=", "≥").replace("<=", "≤").replace("==", "=")  # noqa: E731
+    m = re.fullmatch(_SIMPLE, formula)
+    if m:
+        name, op, value = m.groups()
+        return f"{_NAMES.get(name) or FEATURES.get(name, name)} {sign(op)} {value.replace('.', ',')}"
+    return sign(normal)
+
+
+def extra_text(extra: list[str], limit: int = 2) -> str:
+    """„+ Bedingung und Bedingung (+1 weitere)“; leer = genau gleiche Bedingungen."""
+    if not extra:
+        return "gleiche Bedingungen"
+    more = len(extra) - limit
+    return "+ " + " und ".join(readable(f) for f in extra[:limit]) + (f" (+{more} weitere)" if more > 0 else "")
