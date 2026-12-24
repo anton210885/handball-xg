@@ -326,6 +326,18 @@ def after_streaks(bets: list[dict], stake: float = 1.0) -> dict:
     }
 
 
+def compact_status(a: dict) -> dict | None:
+    """Nur aktuelle Serie und die zählbaren Summen je Serienlänge – zum Filtern über alle Strategien."""
+    if not a["total"]["bets"]:
+        return None
+    keys = ("bets", "wins", "losses", "pushes", "profit")
+
+    def short(r):
+        return {k: round(r[k], 4) if isinstance(r[k], float) else r[k] for k in keys}
+    return {"current": a["current"], "max": a["max"], "total": short(a["total"]),
+            "rows": [{"kind": r["kind"], "length": r["length"], **short(r)} for r in a["rows"]]}
+
+
 def current_status(bets: list[dict], stake: float = 1.0) -> dict | None:
     """Kurzfassung für die Prognosen: aktuelle Serie und das Ergebnis der Wetten, die früher auf so eine Serie folgten."""
     a = after_streaks(bets, stake)

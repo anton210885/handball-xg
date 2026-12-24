@@ -475,3 +475,8 @@ td .tip-line.tip-variant { white-space: normal; min-width: 210px; }
 .strategy-status tr.status-now td { background: var(--accent-soft); }
 .strategy-status tr.status-sum td { background: rgba(127, 127, 127, .08); font-weight: 600; }
 @media (max-width: 767px) { .strategy-status th, .strategy-status td { padding-left: 4px; padding-right: 4px; } }
+
+/* Nach Status filtern: lange Strategienamen umbrechen, damit alle Zahlen sichtbar bleiben */
+.status-filter td:first-child { white-space: normal; overflow-wrap: anywhere; min-width: 90px; }
+@media (max-width: 767px) { .status-filter th, .status-filter td { padding-left: 3px; padding-right: 3px; font-size: 12px; } }
+@media (max-width: 767px) { .status-filter td:last-child .tiny { display: none; } .status-filter td:first-child { min-width: 70px; } }

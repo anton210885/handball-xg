@@ -1,0 +1,114 @@
+import { api, StatusOverviewRow } from "../api";
+import { fmt } from "../labels";
+import { useLoad } from "../useLoad";
+import { usePersistentState } from "../usePersistentState";
+
+type Kind = "loss" | "win" | "now";
+type Sort = "profit" | "roi" | "diff" | "bets";
+type Sums = { bets: number; wins: number; losses: number; profit: number };
+const WORD = { win: "gewonnen", loss: "verloren" };
+const FEW = 30;
+const tone = (v: number | null) => (v && v > 0 ? "pos" : v && v < 0 ? "neg" : "");
+const signed = (v: number) => `${v > 0 ? "+" : ""}${fmt(v, 2)}`;
+const pctText = (v: number | null) => (v === null ? "–" : `${v > 0 ? "+" : ""}${fmt(v * 100, 1)} %`);
+
+/** Alle aktiven Strategien nach Status filtern: Profit der nächsten Wette nach der gewählten Serie. */
+export default function StatusFilter({ markets, onPick, version }: { markets: Record<string, string>; onPick: (id: number) => void; version: unknown }) {
+  const d = useLoad(() => (version ? api.strategiesStatus() : Promise.resolve(null)), [version]);
+  const [kind, setKind] = usePersistentState<Kind>("status.kind", "loss");
+  const [length, setLength] = usePersistentState("status.length", 1);
+  const [atLeast, setAtLeast] = usePersistentState("status.atLeast", false);
+  const [onlyNow, setOnlyNow] = usePersistentState("status.onlyNow", false);
+  const [minBets, setMinBets] = usePersistentState("status.minBets", 10);
+  const [market, setMarket] = usePersistentState("status.market", "");
+  const [sort, setSort] = usePersistentState<Sort>("status.sort", "profit");
+  const max = d.data?.[0]?.max ?? 5;
+  const open = atLeast || length === max;  // die längste Stufe heißt immer „ab“
+
+  /** Passt eine Serie zur Auswahl? Bei „aktueller Status“ gilt die eigene Serie der Strategie. */
+  const fits = (s: StatusOverviewRow, k: string | null, n: number) =>
+    kind === "now" ? k === s.current.kind && Math.min(n, max) === Math.min(s.current.length, max)
+      : k === kind && (open ? n >= length : n === length);
+  const list = (d.data ?? []).filter((s) => (!market || s.market === market) && (kind === "now" ? !!s.current.kind : !onlyNow || fits(s, s.current.kind, s.current.length)))
+    .map((s) => {
+      const sum = s.rows.filter((r) => fits(s, r.kind, r.length)).reduce<Sums>((a, r) =>
+        ({ bets: a.bets + r.bets, wins: a.wins + r.wins, losses: a.losses + r.losses, profit: a.profit + r.profit }), { bets: 0, wins: 0, losses: 0, profit: 0 });
+      const roi = sum.bets ? sum.profit / (sum.bets * s.stake) : null;
+      const all = s.total.bets ? s.total.profit / (s.total.bets * s.stake) : null;
+      return { s, ...sum, roi, all, diff: roi !== null && all !== null ? roi - all : null };
+    });
+  const shown = list.filter((x) => x.bets >= minBets).sort((a, b) => (b[sort] ?? -Infinity) - (a[sort] ?? -Infinity) || a.s.id - b.s.id);
+  const plus = shown.filter((x) => x.profit > 0).length;
+  const label = kind === "now" ? "dem aktuellen Status der Strategie" : `${open ? "ab " : ""}${length}× ${WORD[kind]}`;
+  const th = (k: Sort, text: string, title: string) => (
+    <th className={`num sortable${sort === k ? " sorted" : ""}`} title={title} aria-sort={sort === k ? "descending" : undefined}>
+      <button className="th-btn" onClick={() => setSort(k)}>{text}{sort === k ? " ▼" : ""}</button></th>
+  );
+  return (
+    <div className="panel status-filter">
+      <h2>Nach Status filtern</h2>
+      <div className="row" style={{ gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}>
+        <div className="seg">
+          {([["loss", "verloren"], ["win", "gewonnen"], ["now", "aktueller Status"]] as const).map(([k, t]) => (
+            <button key={k} className={kind === k ? "" : "secondary"} onClick={() => setKind(k)}>{t}</button>
+          ))}
+        </div>
+        {kind !== "now" && (
+          <>
+            <div className="seg" role="group" aria-label="Serienlänge">
+              {Array.from({ length: max }, (_, i) => i + 1).map((n) => (
+                <button key={n} className={length === n ? "" : "secondary"} onClick={() => setLength(n)}>{n === max ? `${n}+` : `${n}×`}</button>
+              ))}
+            </div>
+            <label className="small"><input type="checkbox" checked={open} disabled={length === max} onChange={(e) => setAtLeast(e.target.checked)} /> oder mehr</label>
+            <label className="small"><input type="checkbox" checked={onlyNow} onChange={(e) => setOnlyNow(e.target.checked)} /> nur Strategien, die gerade so stehen</label>
+          </>
+        )}
+        <label className="small">mind. <select value={minBets} onChange={(e) => setMinBets(Number(e.target.value))}>
+          {[0, 5, 10, 20, 30, 50].map((n) => <option key={n} value={n}>{n}</option>)}</select> Wetten</label>
+        <select value={market} onChange={(e) => setMarket(e.target.value)} aria-label="Markt">
+          <option value="">alle Märkte</option>
+          {Object.entries(markets).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+      </div>
+      {d.error && <div className="error">{d.error}</div>}
+      {!d.data && !d.error && <div className="muted small">Rechne …</div>}
+      {d.data && (
+        <>
+          <div className="small" style={{ marginBottom: 6 }}>
+            Profit der nächsten Wette nach <b>{label}</b>: {shown.length} {shown.length === 1 ? "Strategie" : "Strategien"}, davon {plus} im Plus.
+            {list.length > shown.length && <span className="muted"> {list.length - shown.length} ausgeblendet (unter {minBets} Wetten).</span>}
+          </div>
+          {shown.length > 0 && (
+            <div className="table-wrap" style={{ maxHeight: 480, overflowY: "auto" }}>
+              <table>
+                <thead><tr><th>Strategie</th>{th("bets", "Wetten", "So oft folgte eine Wette auf diesen Status")}<th className="num">Treffer</th>
+                  {th("profit", "Profit", "Profit dieser Wetten")}{th("roi", "Rendite", "Rendite dieser Wetten")}
+                  {th("diff", "gegen alle", "Rendite nach diesem Status minus Rendite aller Wetten der Strategie, in Prozentpunkten")}</tr></thead>
+                <tbody>
+                  {shown.map(({ s, bets, wins, losses, profit, roi, all, diff }) => (
+                    <tr key={s.id}>
+                      <td><a href="#" onClick={(e) => { e.preventDefault(); onPick(s.id); }}>{s.name || `Strategie ${s.id}`}</a>
+                        <div className="tiny muted">#{s.id} · {(markets[s.market] ?? s.market).replace(/ \(.*\)/, "")}
+                          {s.current.kind && <> · jetzt <span className={s.current.kind === "win" ? "pos" : "neg"}>{s.current.length}× {WORD[s.current.kind]}</span></>}</div></td>
+                      <td className="num">{bets}{bets < FEW && <div className="tiny muted">wenig</div>}</td>
+                      <td className="num">{wins + losses ? `${Math.round((wins / (wins + losses)) * 100)} %` : "–"}<div className="tiny muted">{wins}/{losses}</div></td>
+                      <td className={`num ${tone(profit)}`}><b>{signed(profit)}</b></td>
+                      <td className={`num ${tone(roi)}`}>{pctText(roi)}</td>
+                      <td className="num" title={`Alle ${s.total.bets} Wetten: ${pctText(all)}`}><span className={tone(diff)}>{diff === null ? "–" : `${diff > 0 ? "+" : ""}${fmt(diff * 100, 1)}`}</span>
+                        <div className="tiny muted">alle {pctText(all)}</div></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <div className="tiny muted" style={{ marginTop: 6 }}>
+            Backtest aller aktiven Strategien über alle Ligen und Saisons, ohne Spiele mit Datenfehlern (die Auswahl ganz oben gilt hier nicht).
+            Bei so vielen Strategien stehen einige allein durch Glück oben, vor allem mit unter {FEW} Wetten.
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

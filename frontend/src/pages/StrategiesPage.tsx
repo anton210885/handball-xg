@@ -15,6 +15,7 @@ import { leagueName } from "../analysisFilters";
 import { isFavorite } from "../favorites";
 import { suggestName, variantName } from "../strategyName";
 import { GoalKpis } from "../components/GoalStatsView";
+import StatusFilter from "../components/StatusFilter";
 import StrategyStatusView from "../components/StrategyStatusView";
 import ProfitCurve from "../components/ProfitCurve";
 import { dateTime, fmt, pct } from "../labels";
@@ -600,6 +601,8 @@ export default function StrategiesPage() {
           </div>
         )}
       </div>
+
+      <StatusFilter markets={meta.data?.markets ?? {}} onPick={pick} version={saved.data} />
 
       {result && (
         <>

@@ -37,3 +37,11 @@ def test_current_status():
     st = current_status(bets("LLWLL"))
     assert (st["kind"], st["length"], st["after"]["bets"], st["after"]["profit"]) == ("loss", 2, 1, 1.0)
     assert current_status(bets("WLL"))["after"] is None
+
+
+def test_compact_status_keeps_sums_for_filtering():
+    from app.strategies import compact_status
+    c = compact_status(after_streaks(bets("LLWWL")))
+    assert c["current"] == {"kind": "loss", "length": 1} and c["total"]["bets"] == 5
+    assert sum(r["bets"] for r in c["rows"] if r["kind"] == "loss") == 2 and "roi" not in c["rows"][0]
+    assert compact_status(after_streaks([])) is None

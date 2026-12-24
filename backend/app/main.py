@@ -1075,7 +1075,16 @@ def strategies_stats(session: Session = Depends(get_session)):
 
     Zwischengespeichert je Strategie-Einstellung, solange sich die Spieldaten nicht ändern."""
     with _STATS_LOCK:  # gleichzeitige Aufrufe rechnen nicht doppelt
-        return _strategies_stats(session)
+        return {sid: {k: v for k, v in s.items() if k != "status"} for sid, s in _strategies_stats(session).items()}
+
+
+@app.get("/api/strategies/status")
+def strategies_status(session: Session = Depends(get_session)):
+    """Status aller aktiven Strategien: aktuelle Serie und Ergebnis der nächsten Wette nach Serien (gleicher Zwischenspeicher)."""
+    with _STATS_LOCK:
+        stats = _strategies_stats(session)
+    return [{"id": s.id, "name": s.name, "market": s.market, "stake": s.stake or 1.0, **stats[s.id]["status"]}
+            for s in session.scalars(select(Strategy).where(Strategy.archived.isnot(True))) if stats[s.id].get("status")]
 
 
 def _strategies_stats(session: Session) -> dict:
@@ -1092,7 +1101,8 @@ def _strategies_stats(session: Session) -> dict:
         if key not in cache:
             try:
                 r = strategies.backtest(s, filtered)
-                cache[key] = {"bets": r["bets"], "profit": _num(r["profit"]), "roi": _num(r["roi"], 3), "goals": r["goals"]}
+                cache[key] = {"bets": r["bets"], "profit": _num(r["profit"]), "roi": _num(r["roi"], 3), "goals": r["goals"],
+                              "status": strategies.compact_status(strategies.after_streaks(r["details"], r["stake"]))}
             except strategies.FormulaError:
                 cache[key] = {"bets": 0, "profit": None, "roi": None, "goals": None}
         out[s.id] = cache[key]

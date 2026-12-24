@@ -259,6 +259,9 @@ export type StrategyStatus = {
   current: { kind: "win" | "loss" | null; length: number }; longest: { win: number; loss: number }; max: number;
   total: StatusSums; any: { win: StatusSums; loss: StatusSums }; rows: (StatusSums & { kind: "win" | "loss"; length: number })[];
 };
+type StatusCount = { bets: number; wins: number; losses: number; pushes: number; profit: number };
+export type StatusOverviewRow = { id: number; name: string; market: string; stake: number; max: number;
+  current: { kind: "win" | "loss" | null; length: number }; total: StatusCount; rows: (StatusCount & { kind: "win" | "loss"; length: number })[] };
 export type Backtest = {
   status: StrategyStatus;
   stake: number;
@@ -400,6 +403,7 @@ export const api = {
   meta: () => request<Meta>("/meta"),
   strategies: () => request<Strategy[]>("/strategies"),
   strategyStatus: (id: number) => request<StrategyStatus>(`/strategies/${id}/status`),
+  strategiesStatus: () => request<StatusOverviewRow[]>("/strategies/status"),
   strategyFamilies: () => request<Record<string, StrategyFamily>>("/strategies/families"),
   strategyRelation: (s: Strategy, exclude?: number) =>
     request<StrategyFamily | null>(`/strategies/relation${q({ exclude })}`, { method: "POST", body: JSON.stringify(s) }),
