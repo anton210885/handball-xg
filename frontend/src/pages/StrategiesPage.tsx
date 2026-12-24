@@ -15,6 +15,7 @@ import { leagueName } from "../analysisFilters";
 import { isFavorite } from "../favorites";
 import { suggestName, variantName } from "../strategyName";
 import { GoalKpis } from "../components/GoalStatsView";
+import StrategyStatusView from "../components/StrategyStatusView";
 import ProfitCurve from "../components/ProfitCurve";
 import { dateTime, fmt, pct } from "../labels";
 import { useLoad } from "../useLoad";
@@ -617,6 +618,7 @@ export default function StrategiesPage() {
               <div className="kpi"><b className={(result.roi ?? 0) >= 0 ? "pos" : "neg"}>{pct(result.roi)}</b><span>Rendite</span></div>
             </div>
             <GoalKpis g={result.goals} />
+            <StrategyStatusView s={result.status} />
             {result.bets === 0 && (
               <div className="note small">
                 Keine auswertbaren Spiele. Over/Under und Handicap brauchen eingetragene Linien bei beendeten Spielen

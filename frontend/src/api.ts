@@ -253,7 +253,14 @@ export type AnalysisStats = { bets: number; profit: number; roi: number | null; 
 export type MetricBin = { lower: number | null; upper: number | null; train: AnalysisStats; test: AnalysisStats };
 export type MetricAnalysis = { key: string; label: string; correlation: number | null; coverage: number; missing: number; bins: MetricBin[] };
 export type Analysis = { available_lines?: { min: number | null; max: number | null; games: number }; market: string; stake: number; overall: AnalysisStats; train: AnalysisStats; test: AnalysisStats; cutoff: string | null; metrics: MetricAnalysis[] };
+type StatusSums = { bets: number; wins: number; losses: number; pushes: number; hit_rate: number | null; profit: number; roi: number | null; roi_low: number | null; roi_high: number | null };
+/** Status einer Strategie: Ergebnis der nächsten Wette nach n× gewonnen/verloren in Folge (Länge „max“ = ab so vielen). */
+export type StrategyStatus = {
+  current: { kind: "win" | "loss" | null; length: number }; longest: { win: number; loss: number }; max: number;
+  total: StatusSums; any: { win: StatusSums; loss: StatusSums }; rows: (StatusSums & { kind: "win" | "loss"; length: number })[];
+};
 export type Backtest = {
+  status: StrategyStatus;
   stake: number;
   total_staked: number;
   avg_odds: number | null;
@@ -316,6 +323,7 @@ export type HapiQueue = {
 export type LeagueResult = { bets: number; wins: number; losses: number; pushes: number; hit_rate: number | null; profit: number; roi: number | null };
 export type TelegramStrategy = {
   id: number; name: string; market: string; light: string; roi: number | null; bets: number; goals?: GoalStats | null;
+  status?: { kind: "win" | "loss"; length: number; max: number; after: { bets: number; wins: number; losses: number; profit: number; roi: number | null } | null } | null;
   leagues?: Record<string, LeagueResult & { seasons: (LeagueResult & { season: string })[] }>; selected: boolean; sent: boolean;
 };
 
@@ -391,6 +399,7 @@ export const api = {
   analyze: (s: Strategy, ids: number[]) => request<Analysis>(`/analysis${q({ competition_ids: ids.join(",") })}`, { method: "POST", body: JSON.stringify(s) }),
   meta: () => request<Meta>("/meta"),
   strategies: () => request<Strategy[]>("/strategies"),
+  strategyStatus: (id: number) => request<StrategyStatus>(`/strategies/${id}/status`),
   strategyFamilies: () => request<Record<string, StrategyFamily>>("/strategies/families"),
   strategyRelation: (s: Strategy, exclude?: number) =>
     request<StrategyFamily | null>(`/strategies/relation${q({ exclude })}`, { method: "POST", body: JSON.stringify(s) }),

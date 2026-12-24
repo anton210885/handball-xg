@@ -470,3 +470,8 @@ td .tip-line .league-line { white-space: nowrap; }
 td .tip-line.tip-variant { white-space: normal; min-width: 210px; }
 .th-btn, .th-btn:hover { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; cursor: pointer; white-space: nowrap; }
 .th-btn:hover { text-decoration: underline; }
+
+/* Status einer Strategie: nächste Wette nach Serien */
+.strategy-status tr.status-now td { background: var(--accent-soft); }
+.strategy-status tr.status-sum td { background: rgba(127, 127, 127, .08); font-weight: 600; }
+@media (max-width: 767px) { .strategy-status th, .strategy-status td { padding-left: 4px; padding-right: 4px; } }

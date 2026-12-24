@@ -160,6 +160,21 @@ function groupTips(hits: Hit[]): Tip[] {
   return [...heads.values()];
 }
 
+/** Status im Backtest: aktuelle Serie und wie die nächste Wette nach so einer Serie bisher ausging. */
+function StatusLine({ light }: { light: Light }) {
+  const st = light?.status;
+  if (!st) return null;
+  const a = st.after;
+  return (
+    <div className="tiny" title="Backtest über alle beendeten Spiele. „Danach bisher“ = Ergebnis der jeweils nächsten Wette nach einer gleich langen Serie">
+      Status: <b className={st.kind === "win" ? "pos" : "neg"}>{st.length}× {st.kind === "win" ? "gewonnen" : "verloren"}</b>
+      {a ? <> · danach bisher {a.wins}–{a.losses}, <b className={sign(a.profit)}>{money(a.profit)}</b>
+        {a.roi !== null && <> · ROI {(a.roi * 100).toFixed(1)} %</>} <span className="muted">({a.bets} {a.bets === 1 ? "Wette" : "Wetten"}{a.bets < 30 ? ", wenig" : ""})</span></>
+        : <span className="muted"> · so eine Serie gab es vor einer Wette noch nie</span>}
+    </div>
+  );
+}
+
 function Dot({ light }: { light: Light }) {
   if (!light) return <span className="muted">●</span>;
   return <span style={{ color: LIGHT_COLOR[light.light] }} title={`Ampel ${LIGHT_NAME[light.light] ?? light.light}`}>●</span>;
@@ -411,6 +426,7 @@ function StrategyView({ games, days, comp, lights, records, onStrategy }: {
                     {rec.open ? ` · ${rec.open} offen` : ""}</>
                 ) : <span className="muted">Verifikator: noch keine abgerechneten Tipps</span>}
               </div>
+              <StatusLine light={l} />
               <GoalLine g={l?.goals} />
             </button>
             {tips.map(({ g, h }) => (

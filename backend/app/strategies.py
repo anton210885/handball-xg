@@ -290,6 +290,53 @@ def goal_stats(bets: list[dict]) -> dict | None:
     return out
 
 
+STATUS_MAX = 5        # ab dieser Länge werden Serien zusammengefasst („ab 5×“)
+GAME_HOURS = 2        # so lange nach Anpfiff steht das Ergebnis fest
+
+
+def after_streaks(bets: list[dict], stake: float = 1.0) -> dict:
+    """Status einer Strategie: Wie ging die nächste Wette aus, nachdem sie n× in Folge gewonnen bzw. verloren hatte?
+
+    Für jede Wette zählt nur, was vor ihrem Anpfiff schon feststand – parallel laufende Spiele kennen einander nicht.
+    Zurück (push) unterbricht keine Serie, wie im Verifikator."""
+    from datetime import timedelta
+    ordered = sorted(bets, key=lambda b: (b["row"]["game"].start_moscow, b["row"]["game"].id))
+    groups, by_kind = defaultdict(list), defaultdict(list)
+    kind, length, known, longest = None, 0, 0, {"win": 0, "loss": 0}
+
+    def settle_until(limit):
+        nonlocal kind, length, known
+        while known < len(ordered) and (limit is None or ordered[known]["row"]["game"].start_moscow <= limit):
+            r = ordered[known]["result"]
+            known += 1
+            if r != "push":
+                kind, length = r, length + 1 if r == kind else 1
+                longest[r] = max(longest[r], length)
+
+    for b in ordered:
+        settle_until(b["row"]["game"].start_moscow - timedelta(hours=GAME_HOURS))
+        if kind:
+            groups[kind, min(length, STATUS_MAX)].append(b)
+            by_kind[kind].append(b)
+    settle_until(None)
+    return {
+        "current": {"kind": kind, "length": length}, "longest": longest, "max": STATUS_MAX, "total": summarize(ordered, stake),
+        "any": {k: summarize(by_kind[k], stake) for k in ("loss", "win")},
+        "rows": [{"kind": k, "length": n, **summarize(groups[k, n], stake)} for k in ("loss", "win") for n in range(1, STATUS_MAX + 1) if groups.get((k, n))],
+    }
+
+
+def current_status(bets: list[dict], stake: float = 1.0) -> dict | None:
+    """Kurzfassung für die Prognosen: aktuelle Serie und das Ergebnis der Wetten, die früher auf so eine Serie folgten."""
+    a = after_streaks(bets, stake)
+    kind, length = a["current"]["kind"], a["current"]["length"]
+    if not kind:
+        return None
+    row = next((r for r in a["rows"] if r["kind"] == kind and r["length"] == min(length, STATUS_MAX)), None)
+    return {"kind": kind, "length": length, "max": STATUS_MAX,
+            "after": {k: round(row[k], 4) if isinstance(row[k], float) else row[k] for k in ("bets", "wins", "losses", "profit", "roi")} if row else None}
+
+
 def backtest(strategy, rows: list[dict]) -> dict:
     bets, open_games = [], []
     stake = getattr(strategy, "stake", None) or 1.0

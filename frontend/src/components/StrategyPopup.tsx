@@ -5,6 +5,7 @@ import { describe, Names } from "./ConditionEditor";
 import { dateTime, fmt } from "../labels";
 import { useLoad } from "../useLoad";
 import { GoalKpis } from "./GoalStatsView";
+import StrategyStatusView from "./StrategyStatusView";
 
 const ruleText = (r: Rule): string =>
   (r as any).formula ?? `${(r as any).feature} ${(r as any).op} ${(r as any).value}`;
@@ -21,6 +22,7 @@ export default function StrategyPopup({ id, onClose }: { id: number; onClose: ()
   const meta = useLoad(() => api.meta(), []);
   const stats = useLoad(() => api.strategyStats(), []);
   const live = useLoad(() => api.verifyDetail(id), [id]);
+  const status = useLoad(() => api.strategyStatus(id), [id]);
   const s = all.data?.find((x) => x.id === id);
   const bt = stats.data?.[String(id)];
   const v = live.data;
@@ -95,6 +97,7 @@ export default function StrategyPopup({ id, onClose }: { id: number; onClose: ()
         </div>
 
         <GoalKpis g={bt?.goals} />
+        {status.data ? <StrategyStatusView s={status.data} /> : <div className="muted small">{status.error ?? "Lade Status …"}</div>}
 
         {open.length > 0 && (
           <>

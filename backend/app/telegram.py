@@ -89,7 +89,7 @@ def strategy_choices(session: Session) -> dict:
     out = []
     for s in session.scalars(select(Strategy).where(Strategy.archived.is_not(True))):
         lt = ctx.light(s)
-        out.append({"id": s.id, "name": s.name, "market": s.market, "light": lt["light"], "roi": lt["roi"], "bets": lt["bets"], "goals": lt.get("goals"),
+        out.append({"id": s.id, "name": s.name, "market": s.market, "light": lt["light"], "roi": lt["roi"], "bets": lt["bets"], "goals": lt.get("goals"), "status": lt.get("status"),
                     "leagues": {k: v for k, v in (lt.get("leagues") or {}).items() if k in current},
                     "selected": s.id in ctx.selected, "sent": _visible(ctx, s)})
     order = {"green": 0, "yellow": 1, "red": 2, "grey": 3}
@@ -266,9 +266,10 @@ class Context:
                     r = strategies.backtest(s, self.rows)
                     rated = strategies.rate(r["details"], r["stake"], self.test_season)
                     _LIGHT_CACHE[key] = {"light": rated["light"], "roi": rated["total"]["roi"], "bets": rated["total"]["bets"],
-                                         "goals": r["goals"], "leagues": strategies.by_league(r["details"], r["stake"])}
+                                         "goals": r["goals"], "leagues": strategies.by_league(r["details"], r["stake"]),
+                                         "status": strategies.current_status(r["details"], r["stake"])}
                 except Exception:
-                    _LIGHT_CACHE[key] = {"light": "grey", "roi": None, "bets": 0, "goals": None, "leagues": {}}
+                    _LIGHT_CACHE[key] = {"light": "grey", "roi": None, "bets": 0, "goals": None, "leagues": {}, "status": None}
             self._lights[s.id] = _LIGHT_CACHE[key]
         return self._lights[s.id]
 

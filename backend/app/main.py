@@ -717,6 +717,7 @@ def _bt_payload(result: dict, sums) -> dict:
         "details": [{**game_dict(b["row"]["game"], sums, b["row"]["features"]), "result": b["result"],
                      "odds": b["odds"], "profit": _num(b["profit"])} for b in result["details"]],
         "open": [game_dict(r["game"], sums, r["features"]) for r in result["open"]],
+        "status": _round_all(strategies.after_streaks(result["details"], result["stake"]), 4),
     }
 
 
@@ -1096,6 +1097,16 @@ def _strategies_stats(session: Session) -> dict:
                 cache[key] = {"bets": 0, "profit": None, "roi": None, "goals": None}
         out[s.id] = cache[key]
     return out
+
+
+@app.get("/api/strategies/{sid}/status")
+def strategy_status(sid: int, session: Session = Depends(get_session)):
+    """Ergebnis der nächsten Wette nach Gewinn- und Verlustserien, über alle beendeten Spiele ohne Datenfehler."""
+    from . import data_checks
+    s = session.get(Strategy, sid) or _404()
+    bad = data_checks.error_game_ids(session)
+    r = strategies.backtest(s, [x for x in feat.cached_all_game_features(session) if x["game"].id not in bad])
+    return _round_all(strategies.after_streaks(r["details"], r["stake"]), 4)
 
 
 class ArchiveIn(BaseModel):
