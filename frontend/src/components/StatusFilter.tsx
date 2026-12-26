@@ -3,10 +3,10 @@ import { fmt } from "../labels";
 import { useLoad } from "../useLoad";
 import { usePersistentState } from "../usePersistentState";
 
-type Kind = "loss" | "win" | "now";
+type Kind = "steps" | "loss" | "win" | "now";
 type Sort = "profit" | "roi" | "diff" | "bets";
 type Sums = { bets: number; wins: number; losses: number; profit: number };
-const WORD = { win: "gewonnen", loss: "verloren" };
+const WORD = { win: "gewonnen", loss: "verloren", steps: "verloren" };
 const FEW = 30;
 const tone = (v: number | null) => (v && v > 0 ? "pos" : v && v < 0 ? "neg" : "");
 const signed = (v: number) => `${v > 0 ? "+" : ""}${fmt(v, 2)}`;
@@ -15,7 +15,7 @@ const pctText = (v: number | null) => (v === null ? "–" : `${v > 0 ? "+" : ""}
 /** Alle aktiven Strategien nach Status filtern: Profit der nächsten Wette nach der gewählten Serie. */
 export default function StatusFilter({ markets, onPick, version }: { markets: Record<string, string>; onPick: (id: number) => void; version: unknown }) {
   const d = useLoad(() => (version ? api.strategiesStatus() : Promise.resolve(null)), [version]);
-  const [kind, setKind] = usePersistentState<Kind>("status.kind", "loss");
+  const [kind, setKind] = usePersistentState<Kind>("status.view", "steps");
   const [length, setLength] = usePersistentState("status.length", 1);
   const [atLeast, setAtLeast] = usePersistentState("status.atLeast", false);
   const [onlyNow, setOnlyNow] = usePersistentState("status.onlyNow", false);
@@ -49,11 +49,11 @@ export default function StatusFilter({ markets, onPick, version }: { markets: Re
       <h2>Nach Status filtern</h2>
       <div className="row" style={{ gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}>
         <div className="seg">
-          {([["loss", "verloren"], ["win", "gewonnen"], ["now", "aktueller Status"]] as const).map(([k, t]) => (
+          {([["steps", "alle Verlust-Stufen"], ["loss", "verloren"], ["win", "gewonnen"], ["now", "aktueller Status"]] as const).map(([k, t]) => (
             <button key={k} className={kind === k ? "" : "secondary"} onClick={() => setKind(k)}>{t}</button>
           ))}
         </div>
-        {kind !== "now" && (
+        {(kind === "loss" || kind === "win") && (
           <>
             <div className="seg" role="group" aria-label="Serienlänge">
               {Array.from({ length: max }, (_, i) => i + 1).map((n) => (
@@ -73,7 +73,8 @@ export default function StatusFilter({ markets, onPick, version }: { markets: Re
       </div>
       {d.error && <div className="error">{d.error}</div>}
       {!d.data && !d.error && <div className="muted small">Rechne …</div>}
-      {d.data && (
+      {d.data && kind === "steps" && <LossSteps rows={d.data.filter((s) => !market || s.market === market)} max={max} minBets={minBets} markets={markets} onPick={onPick} />}
+      {d.data && kind !== "steps" && (
         <>
           <div className="small" style={{ marginBottom: 6 }}>
             Profit der nächsten Wette nach <b>{label}</b>: {shown.length} {shown.length === 1 ? "Strategie" : "Strategien"}, davon {plus} im Plus.
@@ -110,5 +111,53 @@ export default function StatusFilter({ markets, onPick, version }: { markets: Re
         </>
       )}
     </div>
+  );
+}
+
+/** Alle Stufen nebeneinander: nach n× verloren auf das nächste Spiel gesetzt – welcher Profit kam dabei heraus? */
+function LossSteps({ rows, max, minBets, markets, onPick }: { rows: StatusOverviewRow[]; max: number; minBets: number; markets: Record<string, string>; onPick: (id: number) => void }) {
+  const [by, setBy] = usePersistentState("status.stepSort", 1);
+  const steps = Array.from({ length: max }, (_, i) => i + 1);
+  const cell = (s: StatusOverviewRow, n: number) => s.rows.find((r) => r.kind === "loss" && r.length === n);
+  const enough = (s: StatusOverviewRow, n: number) => (cell(s, n)?.bets ?? 0) >= Math.max(minBets, 1);
+  const value = (s: StatusOverviewRow) => (enough(s, by) ? cell(s, by)!.profit : -Infinity);
+  const shown = rows.filter((s) => steps.some((n) => enough(s, n))).sort((a, b) => value(b) - value(a) || a.id - b.id);
+  return (
+    <>
+      <div className="small" style={{ marginBottom: 6 }}>
+        So oft hintereinander verloren, dann auf das <b>nächste Spiel</b> gesetzt: Profit nur dieser einen Wette. „2×“ heißt also: zweimal verloren, das dritte Spiel gespielt.
+      </div>
+      <div className="table-wrap" style={{ maxHeight: 480, overflowY: "auto" }}>
+        <table className="loss-steps">
+          <thead><tr><th>Strategie</th>{steps.map((n) => (
+            <th key={n} className={`num sortable${by === n ? " sorted" : ""}`} aria-sort={by === n ? "descending" : undefined}
+              title={`Nach ${n === max ? "mindestens " : ""}${n}× verloren in Folge: Profit des nächsten Spiels. Klick sortiert`}>
+              <button className="th-btn" onClick={() => setBy(n)}>{n}×{n === max ? "+" : ""}{by === n ? " ▼" : ""}</button></th>
+          ))}</tr></thead>
+          <tbody>
+            {shown.map((s) => (
+              <tr key={s.id}>
+                <td><a href="#" onClick={(e) => { e.preventDefault(); onPick(s.id); }}>{s.name || `Strategie ${s.id}`}</a>
+                  <div className="tiny muted">#{s.id} · {(markets[s.market] ?? s.market).replace(/ \(.*\)/, "")}</div></td>
+                {steps.map((n) => {
+                  const r = cell(s, n);
+                  const now = s.current.kind === "loss" && Math.min(s.current.length, max) === n;
+                  return (
+                    <td key={n} className={`num${now ? " now" : ""}`} style={r && !enough(s, n) ? { opacity: 0.45 } : undefined}
+                      title={r ? `${r.bets} Wetten · Rendite ${pctText(r.profit / (r.bets * s.stake))}${now ? " · steht gerade hier" : ""}` : now ? "steht gerade hier" : undefined}>
+                      {r ? <><b className={tone(r.profit)}>{signed(r.profit)}</b><div className="tiny muted">{r.wins}–{r.losses}</div></> : "–"}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="tiny muted" style={{ marginTop: 6 }}>
+        Darunter jeweils gewonnen–verloren. Blau = die Strategie steht gerade genau dort, das nächste Spiel wäre diese Wette. Blass = unter {Math.max(minBets, 1)} Wetten.
+        Backtest aller aktiven Strategien über alle Ligen und Saisons. Unter {FEW} Wetten ist das Ergebnis meist Zufall.
+      </div>
+    </>
   );
 }

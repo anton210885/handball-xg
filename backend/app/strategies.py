@@ -345,8 +345,11 @@ def current_status(bets: list[dict], stake: float = 1.0) -> dict | None:
     if not kind:
         return None
     row = next((r for r in a["rows"] if r["kind"] == kind and r["length"] == min(length, STATUS_MAX)), None)
-    return {"kind": kind, "length": length, "max": STATUS_MAX,
-            "after": {k: round(row[k], 4) if isinstance(row[k], float) else row[k] for k in ("bets", "wins", "losses", "profit", "roi")} if row else None}
+
+    def short(r):
+        return {k: round(r[k], 4) if isinstance(r[k], float) else r[k] for k in ("bets", "wins", "losses", "profit", "roi")}
+    return {"kind": kind, "length": length, "max": STATUS_MAX, "after": short(row) if row else None,
+            "after_losses": [{"length": r["length"], **short(r)} for r in a["rows"] if r["kind"] == "loss"]}
 
 
 def backtest(strategy, rows: list[dict]) -> dict:

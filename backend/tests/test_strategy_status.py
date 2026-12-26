@@ -39,6 +39,12 @@ def test_current_status():
     assert current_status(bets("WLL"))["after"] is None
 
 
+def test_current_status_lists_next_bet_after_each_losing_streak():
+    st = current_status(bets("LLWLW"))  # gerade gewonnen, die Stufen nach Verlusten stehen trotzdem da
+    assert st["kind"] == "win"
+    assert [(r["length"], r["bets"], r["profit"]) for r in st["after_losses"]] == [(1, 2, 0.0), (2, 1, 1.0)]
+
+
 def test_compact_status_keeps_sums_for_filtering():
     from app.strategies import compact_status
     c = compact_status(after_streaks(bets("LLWWL")))

@@ -171,6 +171,17 @@ function StatusLine({ light }: { light: Light }) {
       {a ? <> · danach bisher {a.wins}–{a.losses}, <b className={sign(a.profit)}>{money(a.profit)}</b>
         {a.roi !== null && <> · ROI {(a.roi * 100).toFixed(1)} %</>} <span className="muted">({a.bets} {a.bets === 1 ? "Wette" : "Wetten"}{a.bets < 30 ? ", wenig" : ""})</span></>
         : <span className="muted"> · so eine Serie gab es vor einer Wette noch nie</span>}
+      {!!st.after_losses?.length && (
+        <div className="after-losses">
+          <span className="muted">Nächstes Spiel nach Verlusten:</span>
+          {st.after_losses.map((r) => (
+            <span key={r.length} className={`loss-step${st.kind === "loss" && Math.min(st.length, st.max) === r.length ? " now" : ""}`}
+              title={`Nach ${r.length === st.max ? "mindestens " : ""}${r.length}× verloren in Folge auf das nächste Spiel gesetzt: ${r.wins} gewonnen, ${r.losses} verloren${r.roi !== null ? `, ROI ${(r.roi * 100).toFixed(1)} %` : ""}`}>
+              {r.length}×{r.length === st.max ? "+" : ""} verloren → <b className={sign(r.profit)}>{money(r.profit)}</b> <span className="muted">({r.wins}–{r.losses})</span>
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
