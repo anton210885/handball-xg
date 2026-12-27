@@ -114,24 +114,49 @@ export default function StatusFilter({ markets, onPick, version }: { markets: Re
   );
 }
 
+const AFTER = -1;  // Spalte „nach Verlust“: alle Stufen zusammen
+const add = (list: Sums[]) => list.reduce<Sums>((a, x) => ({ bets: a.bets + x.bets, wins: a.wins + x.wins, losses: a.losses + x.losses, profit: a.profit + x.profit }),
+  { bets: 0, wins: 0, losses: 0, profit: 0 });
+const afterLoss = (s: StatusOverviewRow) => add(s.rows.filter((r) => r.kind === "loss"));
+
 /** Alle Stufen nebeneinander: nach n× verloren auf das nächste Spiel gesetzt – welcher Profit kam dabei heraus? */
 export function LossSteps({ rows, max, minBets, markets, onPick, source = "Backtest aller aktiven Strategien über alle Ligen und Saisons." }: {
   rows: StatusOverviewRow[]; max: number; minBets: number; markets: Record<string, string>; onPick: (id: number) => void; source?: string;
 }) {
-  const [by, setBy] = usePersistentState("status.stepSort", 1);
+  const [by, setBy] = usePersistentState("status.stepSortBy", AFTER);
+  const [base, setBase] = usePersistentState<"all" | "minus" | "plus">("status.base", "all");
   const steps = Array.from({ length: max }, (_, i) => i + 1);
   const cell = (s: StatusOverviewRow, n: number) => s.rows.find((r) => r.kind === "loss" && r.length === n);
   const enough = (s: StatusOverviewRow, n: number) => (cell(s, n)?.bets ?? 0) >= Math.max(minBets, 1);
-  const value = (s: StatusOverviewRow) => (by === 0 ? s.total.profit : enough(s, by) ? cell(s, by)!.profit : -Infinity);
-  const shown = rows.filter((s) => steps.some((n) => enough(s, n))).sort((a, b) => value(b) - value(a) || a.id - b.id);
+  const value = (s: StatusOverviewRow) => (by === 0 ? s.total.profit : by === AFTER ? afterLoss(s).profit : enough(s, by) ? cell(s, by)!.profit : -Infinity);
+  const chosen = rows.filter((s) => base === "all" || (base === "minus" ? s.total.profit < 0 : s.total.profit > 0));
+  const sumCell = (x: Sums, key: string) => (
+    <td key={key} className="num" title={`${x.bets} Wetten`}>{x.bets ? <><b className={tone(x.profit)}>{signed(x.profit)}</b><div className="tiny muted">{x.wins}–{x.losses}</div></> : "–"}</td>
+  );
+  const total = add(chosen.map(afterLoss));
+  const totalAll = add(chosen.map((s) => s.total));
+  const shown = chosen.filter((s) => steps.some((n) => enough(s, n))).sort((a, b) => value(b) - value(a) || a.id - b.id);
   return (
     <>
       <div className="small" style={{ marginBottom: 6 }}>
-        So oft hintereinander verloren, dann auf das <b>nächste Spiel</b> gesetzt: Profit nur dieser einen Wette. „2×“ heißt also: zweimal verloren, das dritte Spiel gespielt.
+        So oft hintereinander verloren, dann auf das <b>nächste Spiel</b> gesetzt: Profit nur dieser einen Wette. „2×“ heißt also: zweimal verloren, das dritte Spiel gespielt. „Nach Verlust“ = alle Stufen zusammen.
+      </div>
+      <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 6 }}>
+        <span className="small">Strategien, die insgesamt</span>
+        <div className="seg">{([["all", "alle"], ["minus", "im Minus"], ["plus", "im Plus"]] as const).map(([k, t]) => (
+          <button key={k} className={base === k ? "" : "secondary"} onClick={() => setBase(k)}>{t}</button>))}</div>
+      </div>
+      <div className="note" style={{ marginBottom: 8 }}>
+        <b>Gesamt aus {chosen.length} {chosen.length === 1 ? "Strategie" : "Strategien"}:</b> nur nach einem Verlust gesetzt{" "}
+        <b className={tone(total.profit)}>{signed(total.profit)}</b> ({total.bets} Wetten{total.bets ? `, ${signed((total.profit / total.bets) * 100)} je 100 Wetten` : ""}) ·
+        {" "}immer gesetzt <b className={tone(totalAll.profit)}>{signed(totalAll.profit)}</b> ({totalAll.bets} Wetten{totalAll.bets ? `, ${signed((totalAll.profit / totalAll.bets) * 100)} je 100` : ""})
       </div>
       <div className="table-wrap" style={{ maxHeight: 480, overflowY: "auto" }}>
         <table className="loss-steps">
-          <thead><tr><th>Strategie</th>{steps.map((n) => (
+          <thead><tr><th>Strategie</th>
+            <th className={`num sortable${by === AFTER ? " sorted" : ""}`} aria-sort={by === AFTER ? "descending" : undefined} title="Die Wette davor war verloren: Profit des nächsten Spiels, alle Stufen zusammen">
+              <button className="th-btn" onClick={() => setBy(AFTER)}>nach Verlust{by === AFTER ? " ▼" : ""}</button></th>
+            {steps.map((n) => (
             <th key={n} className={`num sortable${by === n ? " sorted" : ""}`} aria-sort={by === n ? "descending" : undefined}
               title={`Nach ${n === max ? "mindestens " : ""}${n}× verloren in Folge: Profit des nächsten Spiels. Klick sortiert`}>
               <button className="th-btn" onClick={() => setBy(n)}>{n}×{n === max ? "+" : ""}{by === n ? " ▼" : ""}</button></th>
@@ -139,10 +164,17 @@ export function LossSteps({ rows, max, minBets, markets, onPick, source = "Backt
             <th className={`num sortable${by === 0 ? " sorted" : ""}`} aria-sort={by === 0 ? "descending" : undefined} title="Profit aller Wetten der Strategie, zum Vergleich">
               <button className="th-btn" onClick={() => setBy(0)}>alle{by === 0 ? " ▼" : ""}</button></th></tr></thead>
           <tbody>
+            <tr className="sum-row">
+              <td><b>Gesamt</b><div className="tiny muted">{chosen.length} Strategien</div></td>
+              {sumCell(total, "after")}
+              {steps.map((n) => sumCell(add(chosen.flatMap((s) => cell(s, n) ?? [])), `s${n}`))}
+              {sumCell(totalAll, "all")}
+            </tr>
             {shown.map((s) => (
               <tr key={s.id}>
                 <td><a href="#" onClick={(e) => { e.preventDefault(); onPick(s.id); }}>{s.name || `Strategie ${s.id}`}</a>
                   <div className="tiny muted">#{s.id} · {(markets[s.market] ?? s.market).replace(/ \(.*\)/, "")}</div></td>
+                {sumCell(afterLoss(s), "after")}
                 {steps.map((n) => {
                   const r = cell(s, n);
                   const now = s.current.kind === "loss" && Math.min(s.current.length, max) === n;
@@ -160,7 +192,9 @@ export function LossSteps({ rows, max, minBets, markets, onPick, source = "Backt
         </table>
       </div>
       <div className="tiny muted" style={{ marginTop: 6 }}>
-        Darunter jeweils gewonnen–verloren. Blau = die Strategie steht gerade genau dort, das nächste Spiel wäre diese Wette.{minBets > 1 && ` Blass = unter ${minBets} Wetten.`}
+        Darunter jeweils gewonnen–verloren.
+        {chosen.length > shown.length && ` ${chosen.length - shown.length} Strategien mit zu wenigen Wetten fehlen in der Liste, zählen aber in „Gesamt“ mit.`}
+        {" "}Setzen mehrere Strategien auf dasselbe Spiel, zählt es in „Gesamt“ mehrfach. Blau = die Strategie steht gerade genau dort, das nächste Spiel wäre diese Wette.{minBets > 1 && ` Blass = unter ${minBets} Wetten.`}
         {" "}{source} Unter {FEW} Wetten ist das Ergebnis meist Zufall.
       </div>
     </>
