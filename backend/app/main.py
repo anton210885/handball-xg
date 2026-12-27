@@ -1044,6 +1044,22 @@ def over_under_history(league: str, gender: str, season: str | None = None, team
     return _round_all(streaks.league_history(rows, names, league, gender, season or None, team_id), 4)
 
 
+@app.get("/api/simulation")
+def over_under_simulation(league: str = "", gender: str = "", season: str = "", team_id: str = "", side: str = "O", wait_kind: str = "O",
+                          wait: int = 1, steps: int = 5, full: bool = True, odds: str = "", session: Session = Depends(get_session)):
+    """Over/Under nach Serien, Einsatzleiter ab 1 Einheit und die Probe auf den echten Spielen (ohne Spiele mit Datenfehlern)."""
+    from . import data_checks, simulation
+    try:
+        quote, team = float(odds) if odds else None, int(team_id) if team_id else None
+    except ValueError:
+        raise HTTPException(400, "Quote oder Team ungültig")
+    if side not in ("O", "U") or wait_kind not in ("O", "U") or not 1 <= steps <= 10 or not 0 <= wait <= 20 or (quote is not None and not 1.05 <= quote <= 20):
+        raise HTTPException(400, "Ungültige Auswahl")
+    bad = data_checks.error_game_ids(session)
+    rows = [r for r in feat.cached_all_game_features(session) if r["game"].id not in bad]
+    return _round_all(simulation.simulate(rows, league or None, gender or None, season or None, team, side, wait_kind, wait, steps, full, quote), 5)
+
+
 @app.get("/api/strategies")
 def list_strategies(session: Session = Depends(get_session)):
     return [{"id": s.id, "name": s.name, "market": s.market, "rules": s.rules, "min_games": s.min_games, "notes": s.notes,

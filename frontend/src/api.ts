@@ -433,6 +433,7 @@ export const api = {
     }),
   streakHistory: (league: string, gender: string, season: string | null, teamId: number | null, excludeErrors = true) =>
     request<StreakHistory>(`/streaks/history${q({ league, gender, season: season ?? "", team_id: teamId ?? "", exclude_errors: excludeErrors ? "true" : "false" })}`),
+  simulation: (p: Record<string, string | number>) => request<Simulation>(`/simulation${q(p)}`),
   streaks: (excludeErrors = true) => request<StreakResult>(`/streaks${q({ exclude_errors: excludeErrors ? "true" : "false" })}`),
   strategyGrid: (body: GridIn) => request<GridResult>("/strategies/grid", { method: "POST", body: JSON.stringify(body) }),
   metricCompare: (body: { competition_ids: number[]; exclude_errors: boolean; market: string; metrics: string[]; min_games: number }) =>
@@ -539,6 +540,15 @@ export type HistoryGame = LastGame & { line: number; game_id: number; season: st
 export type NoLineGame = LastGame & { game_id: number; season: string; round: number | null };
 export type StreakHistory = { league: string; gender: string; season: string | null; team_id: number | null; team: string | null;
   seasons: string[]; games: HistoryGame[]; no_line?: NoLineGame[] };
+type OverShare = { games: number; over: number; under: number; p_over: number | null; low: number | null; high: number | null };
+type SimResult = { profit: number; staked: number; roi: number | null; max_drop: number; max_stake: number };
+export type Simulation = {
+  after: { total: OverShare & { push: number }; rows: (OverShare & { kind: "O" | "U"; length: number })[]; max: number; current: { kind: "O" | "U" | null; length: number } | null };
+  avg_odds: number | null; odds_games: number;
+  plan: { rows: { step: number; stake: number; total: number; profit: number; p_reach: number | null; p_won: number | null }[]; loss: number; odds: number; p: number | null;
+    break_even: number; p_bust: number | null; expected: number | null; roi: number | null; bust_100: number | null };
+  replay: { bets: number; real_odds: number; won: number; busts: number; open_loss: number; ladder: SimResult; flat: SimResult };
+};
 export type StreakResult = { seasons: string[]; leagues: StreakLeague[] };
 
 export type ConflictStrategy = { id: number; name: string; market: string; light: "green" | "yellow" | "red" | "grey"; roi: number | null; bets: number };

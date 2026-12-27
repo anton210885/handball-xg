@@ -487,3 +487,8 @@ td .tip-line.tip-variant { white-space: normal; min-width: 210px; }
 .loss-step.now { background: var(--accent-soft); outline: 1px solid var(--accent); }
 .loss-steps td.now { background: var(--accent-soft); }
 .loss-steps td:last-child .tiny { display: block !important; }
+
+/* Simulation Over/Under */
+.simulation tr.sim-now td { background: var(--accent-soft); }
+.simulation select { max-width: 100%; }
+@media (max-width: 767px) { .simulation th, .simulation td { padding-left: 3px; padding-right: 3px; font-size: 12px; white-space: normal; } }
