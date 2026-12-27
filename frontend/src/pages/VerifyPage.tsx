@@ -8,7 +8,7 @@ import ConflictsPanel from "../components/ConflictsPanel";
 import { dateTime, fmt, pct } from "../labels";
 import { useLoad } from "../useLoad";
 import { usePersistentState } from "../usePersistentState";
-import { LossSteps } from "../components/StatusFilter";
+import { StatusExplorer } from "../components/StatusFilter";
 import StrategyStatusView from "../components/StrategyStatusView";
 
 type SortKey = "profit" | "roi" | "hit_rate" | "settled" | "current_loss" | "max_loss" | "name";
@@ -110,7 +110,7 @@ export default function VerifyPage() {
         <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}>
           <div className="seg">
             <button className={view === "table" ? "" : "secondary"} onClick={() => setView("table")}>Übersicht</button>
-            <button className={view === "table" ? "secondary" : ""} onClick={() => setView(view === "table" ? "backtest" : view)}>Status nach Verlusten</button>
+            <button className={view === "table" ? "secondary" : ""} onClick={() => setView(view === "table" ? "backtest" : view)}>Nach Status filtern</button>
           </div>
           {view !== "table" && (
             <div className="seg">
@@ -173,7 +173,7 @@ export default function VerifyPage() {
   );
 }
 
-/** Profit des nächsten Spiels nach n× verloren – aus dem Backtest der ganzen Strategie oder nur aus den echten Tipps. */
+/** Profit des nächsten Spiels nach dem gewählten Status – aus dem Backtest der ganzen Strategie oder nur aus den echten Tipps. */
 function StatusSteps({ view, rows, markets, onPick }: { view: "tips" | "backtest"; rows: VerifyRow[]; markets: Record<string, string>; onPick: (id: number) => void }) {
   const back = useLoad(() => (view === "backtest" ? api.strategiesStatus() : Promise.resolve(null)), [view]);
   const shown = new Set(rows.map((r) => r.id));
@@ -186,12 +186,10 @@ function StatusSteps({ view, rows, markets, onPick }: { view: "tips" | "backtest
   };
   if (view === "backtest" && back.error) return <div className="error">{back.error}</div>;
   if (!list) return <div className="muted small">Rechne …</div>;
-  if (!list.some((r) => r.rows.some((x) => x.kind === "loss"))) return <div className="note">Noch kein echter Tipp nach einem Verlust. Unter „ganze Strategie“ siehst du die Werte aus allen Spielen.</div>;
+  if (!list.length) return <div className="note">Noch keine abgerechneten Tipps. Unter „ganze Strategie“ siehst du die Werte aus allen Spielen.</div>;
   return (
-    <div className="status-filter">
-      <LossSteps rows={list} max={list[0].max} minBets={view === "tips" ? 1 : 10} markets={markets} onPick={pick}
-        source={view === "tips" ? "Nur echte Tipps, die der Verifikator vor Anpfiff festgehalten hat." : "Backtest der ganzen Strategie über alle Ligen und Saisons."} />
-    </div>
+    <StatusExplorer key={view} data={list} markets={markets} onPick={pick} name={`verify.status.${view}`} few={view === "tips" ? 0 : 10}
+      source={view === "tips" ? "Nur echte Tipps, die der Verifikator vor Anpfiff festgehalten hat." : "Backtest der ganzen Strategie über alle Ligen und Saisons."} />
   );
 }
 

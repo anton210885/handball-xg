@@ -22,9 +22,10 @@ def test_next_bet_after_streaks():
 
 
 def test_push_keeps_streak_and_long_streaks_are_joined():
-    res = after_streaks(bets("LPL" + "L" * 5))
+    res = after_streaks(bets("LPL" + "L" * 10))
     assert rows(res)[("loss", 1)] == (2, -1.0)  # das Zurück selbst und die Wette danach
-    assert rows(res)[("loss", 5)] == (2, -2.0) and res["current"]["length"] == 7
+    assert rows(res)[("loss", 9)] == (1, -1.0)
+    assert rows(res)[("loss", 10)] == (2, -2.0) and res["current"]["length"] == 12 and res["max"] == 10
 
 
 def test_parallel_games_do_not_know_each_other():

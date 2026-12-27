@@ -290,7 +290,7 @@ def goal_stats(bets: list[dict]) -> dict | None:
     return out
 
 
-STATUS_MAX = 5        # ab dieser Länge werden Serien zusammengefasst („ab 5×“)
+STATUS_MAX = 10       # ab dieser Länge werden Serien zusammengefasst („ab 10×“)
 GAME_HOURS = 2        # so lange nach Anpfiff steht das Ergebnis fest
 
 

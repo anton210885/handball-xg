@@ -500,3 +500,7 @@ td .tip-line.tip-variant { white-space: normal; min-width: 210px; }
 /* Handy: Name bleibt beim Wischen stehen */
 .loss-steps th:first-child, .loss-steps td:first-child { position: sticky; left: 0; background: var(--panel); z-index: 1; }
 .loss-steps tr.sum-row td:first-child { background: color-mix(in srgb, var(--muted) 14%, var(--panel)); }
+
+/* Status-Filter: Stufen 1–10 umbrechen, Gesamtprofit groß */
+.seg-wrap { flex-wrap: wrap; }
+.status-total .big { font-size: 24px; line-height: 1.3; }
