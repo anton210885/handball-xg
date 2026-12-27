@@ -8,7 +8,9 @@ const roi = (v: number | null) => (v === null ? "–" : `${v > 0 ? "+" : ""}${fm
 const WORD = { win: "gewonnen", loss: "verloren" };
 
 /** Status: Profit der nächsten Wette, je nachdem wie oft die Strategie davor in Folge gewonnen oder verloren hat. */
-export default function StrategyStatusView({ s }: { s: StrategyStatus | null | undefined }) {
+export default function StrategyStatusView({ s, title = "Status: Profit nach Serien", source = "aus dem Backtest" }: {
+  s: StrategyStatus | null | undefined; title?: string; source?: string;
+}) {
   if (!s || !s.total.bets) return null;
   const { kind, length } = s.current;
   const isNow = (k: string, n: number) => k === kind && n === Math.min(length, s.max);
@@ -24,7 +26,7 @@ export default function StrategyStatusView({ s }: { s: StrategyStatus | null | u
   );
   return (
     <div className="strategy-status">
-      <h3>Status: Profit nach Serien</h3>
+      <h3>{title}</h3>
       <div className="small">
         Aktuell {kind ? <b className={kind === "win" ? "pos" : "neg"}>{length}× {WORD[kind]}</b> : "keine Serie"}
         <span className="muted"> · längste Serie: {s.longest.win}× gewonnen, {s.longest.loss}× verloren</span>
@@ -43,7 +45,7 @@ export default function StrategyStatusView({ s }: { s: StrategyStatus | null | u
         </table>
       </div>
       <div className="tiny muted">
-        Jede Zeile zeigt nur die <b>nächste</b> Wette nach so einer Serie, aus dem Backtest. Gezählt wird, was vor Anpfiff schon feststand.
+        Jede Zeile zeigt nur die <b>nächste</b> Wette nach so einer Serie, {source}. Gezählt wird, was vor Anpfiff schon feststand.
         Unter {FEW} Wetten ist der Unterschied zu „alle Wetten“ meist Zufall.
       </div>
     </div>

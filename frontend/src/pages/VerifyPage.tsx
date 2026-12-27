@@ -1,12 +1,15 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { api, MetricDetails, VerifyRow, VerifyStats } from "../api";
+import { api, MetricDetails, StatusOverviewRow, VerifyRow, VerifyStats } from "../api";
 import ProfitCurve, { Sparkline } from "../components/ProfitCurve";
 import VerifyGames, { GameMetrics } from "../components/VerifyGames";
 import TelegramPanel from "../components/TelegramPanel";
 import ConflictsPanel from "../components/ConflictsPanel";
 import { dateTime, fmt, pct } from "../labels";
 import { useLoad } from "../useLoad";
+import { usePersistentState } from "../usePersistentState";
+import { LossSteps } from "../components/StatusFilter";
+import StrategyStatusView from "../components/StrategyStatusView";
 
 type SortKey = "profit" | "roi" | "hit_rate" | "settled" | "current_loss" | "max_loss" | "name";
 
@@ -41,6 +44,7 @@ export default function VerifyPage() {
       setTimeout(() => document.querySelector("tr.selected")?.scrollIntoView({ block: "center" }), 50);
     }
   }, [data.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [view, setView] = usePersistentState<"table" | "tips" | "backtest">("verify.view", "table");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -103,6 +107,20 @@ export default function VerifyPage() {
         </div>
         {data.error && <div className="error">{data.error}</div>}
         {data.loading && !data.data && <div className="muted small">Lade …</div>}
+        <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}>
+          <div className="seg">
+            <button className={view === "table" ? "" : "secondary"} onClick={() => setView("table")}>Übersicht</button>
+            <button className={view === "table" ? "secondary" : ""} onClick={() => setView(view === "table" ? "backtest" : view)}>Status nach Verlusten</button>
+          </div>
+          {view !== "table" && (
+            <div className="seg">
+              <button className={view === "backtest" ? "" : "secondary"} onClick={() => setView("backtest")}>ganze Strategie</button>
+              <button className={view === "tips" ? "" : "secondary"} onClick={() => setView("tips")}>nur echte Tipps</button>
+            </div>
+          )}
+        </div>
+        {view !== "table" && data.data && <StatusSteps view={view} rows={rows} markets={markets} onPick={(id) => setPicked(id)} />}
+        {view === "table" && <>
         <table className="verify-table">
           <thead>
             <tr>
@@ -145,6 +163,7 @@ export default function VerifyPage() {
         </table>
         {!data.loading && rows.length === 0 && <div className="small muted">Keine Strategien gespeichert.</div>}
         <div className="small muted" style={{ marginTop: 6 }}>Zeile anklicken für den Verlauf und alle Tipps der Strategie. Spalten anklicken zum Sortieren.</div>
+        </>}
       </div>
 
       {picked !== null && <VerifyDetailPanel id={picked} markets={markets} details={details} />}
@@ -154,8 +173,31 @@ export default function VerifyPage() {
   );
 }
 
+/** Profit des nächsten Spiels nach n× verloren – aus dem Backtest der ganzen Strategie oder nur aus den echten Tipps. */
+function StatusSteps({ view, rows, markets, onPick }: { view: "tips" | "backtest"; rows: VerifyRow[]; markets: Record<string, string>; onPick: (id: number) => void }) {
+  const back = useLoad(() => (view === "backtest" ? api.strategiesStatus() : Promise.resolve(null)), [view]);
+  const shown = new Set(rows.map((r) => r.id));
+  const list: StatusOverviewRow[] | null = view === "tips"
+    ? rows.flatMap((r) => (r.status ? [{ id: r.id, name: r.name, market: r.market, stake: r.stake, ...r.status }] : []))
+    : back.data?.filter((r) => shown.has(r.id)) ?? null;
+  const pick = (id: number) => {
+    onPick(id);
+    setTimeout(() => document.getElementById("verify-detail")?.scrollIntoView({ behavior: "smooth" }), 50);
+  };
+  if (view === "backtest" && back.error) return <div className="error">{back.error}</div>;
+  if (!list) return <div className="muted small">Rechne …</div>;
+  if (!list.some((r) => r.rows.some((x) => x.kind === "loss"))) return <div className="note">Noch kein echter Tipp nach einem Verlust. Unter „ganze Strategie“ siehst du die Werte aus allen Spielen.</div>;
+  return (
+    <div className="status-filter">
+      <LossSteps rows={list} max={list[0].max} minBets={view === "tips" ? 1 : 10} markets={markets} onPick={pick}
+        source={view === "tips" ? "Nur echte Tipps, die der Verifikator vor Anpfiff festgehalten hat." : "Backtest der ganzen Strategie über alle Ligen und Saisons."} />
+    </div>
+  );
+}
+
 function VerifyDetailPanel({ id, markets, details }: { id: number; markets: Record<string, string>; details: Record<string, MetricDetails> }) {
   const d = useLoad(() => api.verifyDetail(id), [id]);
+  const back = useLoad(() => api.strategyStatus(id), [id]);
   const [open, setOpen] = useState<number | null>(null);
   const x = d.data;
   const settled = (x?.picks ?? []).filter((p) => p.result);
@@ -180,6 +222,10 @@ function VerifyDetailPanel({ id, markets, details }: { id: number; markets: Reco
           </div>
           <h3 style={{ margin: "6px 0" }}>Profit summiert</h3>
           <ProfitCurve points={points} />
+          <div className="status-pair">
+            <StrategyStatusView s={back.data} title="Status: ganze Strategie (Backtest)" />
+            <StrategyStatusView s={x.status} title="Status: nur echte Tipps" source="nur Tipps aus dem Verifikator" />
+          </div>
           <div className="table-wrap" style={{ marginTop: 12 }}>
             <table>
               <thead>

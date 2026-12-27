@@ -177,14 +177,23 @@ def _summary(items: list[tuple[StrategyPick, Game]]) -> tuple[dict, list[dict]]:
     return summary, rows
 
 
+def tip_status(rows: list, stake: float) -> dict:
+    """Ergebnis des nächsten echten Tipps nach n× verloren bzw. gewonnen – gleiche Zählung wie im Backtest."""
+    from . import strategies
+    return strategies.after_streaks([{"row": {"game": g}, "result": result, "odds": p.odds, "profit": profit}
+                                     for p, g, result, profit, _ in rows if result is not None], stake)
+
+
 def overview(session: Session) -> list[dict]:
+    from .strategies import compact_status
     by_strategy: dict[int, list] = {}
     for pick, game in _picks(session):
         by_strategy.setdefault(pick.strategy_id, []).append((pick, game))
     out = []
     for s in session.scalars(select(Strategy).where(Strategy.archived.isnot(True)).order_by(Strategy.name)):
         summary, rows = _summary(by_strategy.get(s.id, []))
-        out.append({"id": s.id, "name": s.name, "market": s.market, **summary,
+        out.append({"id": s.id, "name": s.name, "market": s.market, "stake": s.stake or 1.0, **summary,
+                    "status": compact_status(tip_status(rows, s.stake or 1.0)),
                     "curve": [round(c, 3) for *_, r, _, c in rows if r is not None]})
     return out
 
@@ -200,7 +209,7 @@ def detail(session: Session, strategy_id: int) -> dict | None:
         "market": p.market, "line": p.line, "odds": p.odds, "stake": p.stake,
         "created_at": p.created_at.isoformat(), "result": result, "profit": profit if result else None, "cum": cum,
     } for p, g, result, profit, cum in rows]
-    return {"id": s.id, "name": s.name, "market": s.market, **summary, "picks": picks}
+    return {"id": s.id, "name": s.name, "market": s.market, **summary, "status": tip_status(rows, s.stake or 1.0), "picks": picks}
 
 
 def settled_games(session: Session, strategy_id: int | None = None) -> list[dict]:

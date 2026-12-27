@@ -492,3 +492,6 @@ td .tip-line.tip-variant { white-space: normal; min-width: 210px; }
 .simulation tr.sim-now td { background: var(--accent-soft); }
 .simulation select { max-width: 100%; }
 @media (max-width: 767px) { .simulation th, .simulation td { padding-left: 3px; padding-right: 3px; font-size: 12px; white-space: normal; } }
+
+/* Verifikator: Status aus Backtest und echten Tipps nebeneinander */
+.status-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 16px; align-items: start; }

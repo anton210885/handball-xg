@@ -97,3 +97,21 @@ def test_archive_endpoint_removes_only_open_picks(db):
     assert r == {"changed": 1, "open_picks_removed": 1}
     assert [p.game_id for p in s.scalars(select(StrategyPick))] == [12]  # beendeter Tipp bleibt
     assert s.get(Strategy, 1).archived is True
+
+
+def test_status_shows_profit_of_next_tip_after_losses(db):
+    s, _ = db
+    s.query(StrategyPick).delete()
+    for i, (home, away) in enumerate([(25, 25), (25, 25), (32, 32), (None, None)]):  # Over 58,5: verloren, verloren, gewonnen, offen
+        s.add(Game(id=20 + i, competition_id=1, start_moscow=datetime(2026, 10, 1 + i, 18), home_team_id=1, away_team_id=2,
+                   finished=home is not None, home_score=home, away_score=away))
+        s.add(StrategyPick(strategy_id=1, game_id=20 + i, market="over", line=58.5, odds=2.0, stake=2))
+    s.commit()
+    row = verify.overview(s)[0]
+    assert row["stake"] == 2 and row["status"]["current"] == {"kind": "win", "length": 1}
+    assert [(r["kind"], r["length"], r["bets"], r["profit"]) for r in row["status"]["rows"]] == [("loss", 1, 1, -2), ("loss", 2, 1, 2)]
+    d = verify.detail(s, 1)["status"]
+    assert d["total"]["bets"] == 3 and d["rows"][1]["roi"] == 1.0
+    s.query(StrategyPick).delete()
+    s.commit()
+    assert verify.overview(s)[0]["status"] is None  # noch keine Tipps

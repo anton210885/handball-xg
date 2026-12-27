@@ -115,12 +115,14 @@ export default function StatusFilter({ markets, onPick, version }: { markets: Re
 }
 
 /** Alle Stufen nebeneinander: nach n× verloren auf das nächste Spiel gesetzt – welcher Profit kam dabei heraus? */
-function LossSteps({ rows, max, minBets, markets, onPick }: { rows: StatusOverviewRow[]; max: number; minBets: number; markets: Record<string, string>; onPick: (id: number) => void }) {
+export function LossSteps({ rows, max, minBets, markets, onPick, source = "Backtest aller aktiven Strategien über alle Ligen und Saisons." }: {
+  rows: StatusOverviewRow[]; max: number; minBets: number; markets: Record<string, string>; onPick: (id: number) => void; source?: string;
+}) {
   const [by, setBy] = usePersistentState("status.stepSort", 1);
   const steps = Array.from({ length: max }, (_, i) => i + 1);
   const cell = (s: StatusOverviewRow, n: number) => s.rows.find((r) => r.kind === "loss" && r.length === n);
   const enough = (s: StatusOverviewRow, n: number) => (cell(s, n)?.bets ?? 0) >= Math.max(minBets, 1);
-  const value = (s: StatusOverviewRow) => (enough(s, by) ? cell(s, by)!.profit : -Infinity);
+  const value = (s: StatusOverviewRow) => (by === 0 ? s.total.profit : enough(s, by) ? cell(s, by)!.profit : -Infinity);
   const shown = rows.filter((s) => steps.some((n) => enough(s, n))).sort((a, b) => value(b) - value(a) || a.id - b.id);
   return (
     <>
@@ -133,7 +135,9 @@ function LossSteps({ rows, max, minBets, markets, onPick }: { rows: StatusOvervi
             <th key={n} className={`num sortable${by === n ? " sorted" : ""}`} aria-sort={by === n ? "descending" : undefined}
               title={`Nach ${n === max ? "mindestens " : ""}${n}× verloren in Folge: Profit des nächsten Spiels. Klick sortiert`}>
               <button className="th-btn" onClick={() => setBy(n)}>{n}×{n === max ? "+" : ""}{by === n ? " ▼" : ""}</button></th>
-          ))}</tr></thead>
+          ))}
+            <th className={`num sortable${by === 0 ? " sorted" : ""}`} aria-sort={by === 0 ? "descending" : undefined} title="Profit aller Wetten der Strategie, zum Vergleich">
+              <button className="th-btn" onClick={() => setBy(0)}>alle{by === 0 ? " ▼" : ""}</button></th></tr></thead>
           <tbody>
             {shown.map((s) => (
               <tr key={s.id}>
@@ -149,14 +153,15 @@ function LossSteps({ rows, max, minBets, markets, onPick }: { rows: StatusOvervi
                     </td>
                   );
                 })}
+                <td className="num"><b className={tone(s.total.profit)}>{signed(s.total.profit)}</b><div className="tiny muted">{s.total.wins}–{s.total.losses}</div></td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
       <div className="tiny muted" style={{ marginTop: 6 }}>
-        Darunter jeweils gewonnen–verloren. Blau = die Strategie steht gerade genau dort, das nächste Spiel wäre diese Wette. Blass = unter {Math.max(minBets, 1)} Wetten.
-        Backtest aller aktiven Strategien über alle Ligen und Saisons. Unter {FEW} Wetten ist das Ergebnis meist Zufall.
+        Darunter jeweils gewonnen–verloren. Blau = die Strategie steht gerade genau dort, das nächste Spiel wäre diese Wette.{minBets > 1 && ` Blass = unter ${minBets} Wetten.`}
+        {" "}{source} Unter {FEW} Wetten ist das Ergebnis meist Zufall.
       </div>
     </>
   );
