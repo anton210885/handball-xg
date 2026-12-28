@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { api, MetricDetails, StatusOverviewRow, VerifyRow, VerifyStats } from "../api";
 import ProfitCurve, { Sparkline } from "../components/ProfitCurve";
@@ -8,6 +8,7 @@ import ConflictsPanel from "../components/ConflictsPanel";
 import { dateTime, fmt, pct } from "../labels";
 import { useLoad } from "../useLoad";
 import { usePersistentState } from "../usePersistentState";
+import StatusBar, { StatusBadge, StatusChoice, statusText } from "../components/StatusBar";
 import { StatusExplorer } from "../components/StatusFilter";
 import StrategyStatusView from "../components/StrategyStatusView";
 
@@ -45,14 +46,24 @@ export default function VerifyPage() {
     }
   }, [data.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const [view, setView] = usePersistentState<"table" | "tips" | "backtest">("verify.view", "table");
+  const [status, setStatus] = usePersistentState<StatusChoice>("verify.lossStatus", "all");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
   const rows = useMemo(() => {
-    const list = (data.data?.strategies ?? []).filter((r) => !onlyWithPicks || r.picks > 0);
+    let list = (data.data?.strategies ?? []).filter((r) => !onlyWithPicks || r.picks > 0);
+    // Status gewählt: jede Zeile zählt nur die Tipps, die unter diesem Status gespielt wurden
+    if (view === "table" && status !== "all") {
+      list = list.flatMap((r) => {
+        const part = r.by_status.find((x) => x.status === status);
+        return part ? [{ ...r, ...part, status: r.status }] : [];
+      });
+    }
     const val = (r: VerifyRow): number => (sort === "name" ? 0 : (r[sort] as number | null) ?? -1e9);
     return [...list].sort((a, b) => (sort === "name" ? a.name.localeCompare(b.name) : val(b) - val(a) || a.name.localeCompare(b.name)));
-  }, [data.data, sort, onlyWithPicks]);
+  }, [data.data, sort, onlyWithPicks, status, view]);
+  const filtered = status !== "all";
+  const choose = (id: number) => setPicked(picked === id ? null : id);
   const maxPos = Math.max(0, ...rows.map((r) => r.profit));
   const minNeg = Math.min(0, ...rows.map((r) => r.profit));
   const roiPos = Math.max(0, ...rows.map((r) => r.roi ?? 0));
@@ -100,7 +111,7 @@ export default function VerifyPage() {
 
       <ConflictsPanel />
 
-      <div className="panel table-wrap">
+      <div className="panel table-wrap" id="verify-overview">
         <div className="row" style={{ justifyContent: "space-between", marginBottom: 6 }}>
           <h2 style={{ margin: 0 }}>Übersicht</h2>
           <span className="small muted">{total.picks} Tipps · {total.open} offen · Profit gesamt <b className={total.profit >= 0 ? "pos" : "neg"}>{fmt(total.profit, 2)}</b></span>
@@ -121,10 +132,13 @@ export default function VerifyPage() {
         </div>
         {view !== "table" && data.data && <StatusSteps view={view} rows={rows} markets={markets} onPick={(id) => setPicked(id)} />}
         {view === "table" && <>
+        <StatusBar rows={(data.data?.strategies ?? []).flatMap((r) => r.by_status)} value={status} onChange={setStatus} />
+        {filtered && <div className="small" style={{ marginBottom: 6 }}>Alle Werte zählen nur Tipps mit Status <b>{status}</b> ({statusText(status as number)}).</div>}
         <table className="verify-table">
           <thead>
             <tr>
               {head("name", "Strategie", undefined, false)}
+              <th className="num" title="Unter diesem Status wird der nächste Tipp gespielt">Status jetzt</th>
               <th>Markt</th>
               {head("settled", "Tipps", "abgerechnet (offen)")}
               <th className="num">G / V / Z</th>
@@ -132,18 +146,21 @@ export default function VerifyPage() {
               <th className="num">Ø Quote</th>
               {head("profit", "Profit", "Einsatz der Strategie je Tipp")}
               {head("roi", "Rendite")}
+              {!filtered && <>
               {head("current_loss", "aktuelle Serie", "laufende Serie ohne Gewinn bzw. mit Gewinn")}
               {head("max_loss", "max. ohne Gewinn")}
               <th className="num" title="Median der Serien ohne Gewinn">Median ohne Gewinn</th>
               <th className="num">max. Gewinne</th>
               <th className="num" title="Median der Gewinnserien">Median Gewinne</th>
+              </>}
               <th>Verlauf</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} className={picked === r.id ? "selected" : ""} onClick={() => setPicked(picked === r.id ? null : r.id)} style={{ cursor: "pointer" }}>
+              <tr key={r.id} className={picked === r.id ? "selected" : ""} onClick={() => choose(r.id)} style={{ cursor: "pointer" }}>
                 <td>{r.name || <span className="muted">(ohne Namen)</span>}</td>
+                <td className="num"><StatusBadge status={r.current_kind ? r.current_loss : null} /></td>
                 <td className="small">{markets[r.market] ?? r.market}</td>
                 <td className="num">{r.settled}{r.open ? <span className="muted"> ({r.open})</span> : null}</td>
                 <td className="num">{r.wins} / {r.losses} / {r.pushes}</td>
@@ -151,22 +168,24 @@ export default function VerifyPage() {
                 <td className="num">{fmt(r.avg_odds, 2)}</td>
                 <td className="num" style={heat(r.profit, maxPos, minNeg)}>{r.settled ? fmt(r.profit, 2) : "–"}</td>
                 <td className="num" style={heat(r.roi, roiPos, roiNeg)}>{pct(r.roi)}</td>
+                {!filtered && <>
                 <td className="num"><Streak s={r} /></td>
                 <td className="num">{r.settled ? r.max_loss : "–"}</td>
                 <td className="num">{fmt(r.median_loss, 1)}</td>
                 <td className="num">{r.settled ? r.max_win : "–"}</td>
                 <td className="num">{fmt(r.median_win, 1)}</td>
+                </>}
                 <td><Sparkline values={r.curve} /></td>
               </tr>
             ))}
           </tbody>
         </table>
-        {!data.loading && rows.length === 0 && <div className="small muted">Keine Strategien gespeichert.</div>}
-        <div className="small muted" style={{ marginTop: 6 }}>Zeile anklicken für den Verlauf und alle Tipps der Strategie. Spalten anklicken zum Sortieren.</div>
+        {!data.loading && rows.length === 0 && <div className="small muted">{filtered ? "Unter diesem Status wurde noch kein Tipp gespielt." : "Keine Strategien gespeichert."}</div>}
+        <div className="small muted" style={{ marginTop: 6 }}>Strategie anklicken: Verlauf und alle Spiele, bei jedem steht der Status dabei. Spalten anklicken zum Sortieren.</div>
         </>}
       </div>
 
-      {picked !== null && <VerifyDetailPanel id={picked} markets={markets} details={details} />}
+      {picked !== null && <VerifyDetailPanel key={picked} id={picked} start={view === "table" ? status : "all"} markets={markets} details={details} />}
 
       <VerifyGames markets={markets} details={details} />
     </>
@@ -182,7 +201,7 @@ function StatusSteps({ view, rows, markets, onPick }: { view: "tips" | "backtest
     : back.data?.filter((r) => shown.has(r.id)) ?? null;
   const pick = (id: number) => {
     onPick(id);
-    setTimeout(() => document.getElementById("verify-detail")?.scrollIntoView({ behavior: "smooth" }), 50);
+    document.getElementById("verify-detail")?.scrollIntoView();  // schon offen: hinspringen
   };
   if (view === "backtest" && back.error) return <div className="error">{back.error}</div>;
   if (!list) return <div className="muted small">Rechne …</div>;
@@ -193,18 +212,26 @@ function StatusSteps({ view, rows, markets, onPick }: { view: "tips" | "backtest
   );
 }
 
-function VerifyDetailPanel({ id, markets, details }: { id: number; markets: Record<string, string>; details: Record<string, MetricDetails> }) {
+function VerifyDetailPanel({ id, start, markets, details }: { id: number; start: StatusChoice; markets: Record<string, string>; details: Record<string, MetricDetails> }) {
   const d = useLoad(() => api.verifyDetail(id), [id]);
   const back = useLoad(() => api.strategyStatus(id), [id]);
   const [open, setOpen] = useState<number | null>(null);
+  const [status, setStatus] = useState<StatusChoice>(start);
+  useEffect(() => setStatus(start), [start]);
   const x = d.data;
-  const settled = (x?.picks ?? []).filter((p) => p.result);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (d.data) box.current?.scrollIntoView(); }, [d.data]);  // nach dem Laden zu den Details springen
+  let sum = 0;  // bei gewähltem Status nur dessen Tipps summieren
+  const picks = (x?.picks ?? []).filter((p) => status === "all" || p.status === status)
+    .map((p) => ({ ...p, cum: p.result ? (sum += p.profit ?? 0) : null }));
+  const settled = picks.filter((p) => p.result);
   const points = settled.map((p) => ({
     y: p.cum ?? 0, label: dateTime(p.start),
     detail: `${p.home} – ${p.away} ${p.home_score}:${p.away_score} · ${p.result === "win" ? "gewonnen" : p.result === "push" ? "zurück" : "verloren"} ${fmt(p.profit, 2)}`,
   }));
   return (
-    <div className="panel" id="verify-detail">
+    <div className="panel" id="verify-detail" ref={box}>
+      <button className="secondary" style={{ float: "right" }} onClick={() => document.getElementById("verify-overview")?.scrollIntoView()}>▲ zur Übersicht</button>
       <h2>{x?.name ?? "…"} <span className="muted small">· {x ? markets[x.market] ?? x.market : ""}</span></h2>
       {d.error && <div className="error">{d.error}</div>}
       {x && (
@@ -218,22 +245,21 @@ function VerifyDetailPanel({ id, markets, details }: { id: number; markets: Reco
             <div className="kpi"><b>{x.max_loss} / {fmt(x.median_loss, 1)}</b><span>ohne Gewinn: max. / Median</span></div>
             <div className="kpi"><b>{x.max_win} / {fmt(x.median_win, 1)}</b><span>Gewinne: max. / Median</span></div>
           </div>
-          <h3 style={{ margin: "6px 0" }}>Profit summiert</h3>
+          <StatusBar rows={x.by_status} value={status} onChange={setStatus} />
+          <h3 style={{ margin: "6px 0" }}>Profit summiert{status !== "all" && ` · nur Status ${status} (${statusText(status)})`}</h3>
           <ProfitCurve points={points} />
-          <div className="status-pair">
-            <StrategyStatusView s={back.data} title="Status: ganze Strategie (Backtest)" />
-            <StrategyStatusView s={x.status} title="Status: nur echte Tipps" source="nur Tipps aus dem Verifikator" />
-          </div>
+          <h3 style={{ margin: "12px 0 0" }}>Gespielte Spiele ({picks.length})</h3>
           <div className="table-wrap" style={{ marginTop: 12 }}>
             <table>
               <thead>
-                <tr><th>Spiel</th><th>Anpfiff</th><th className="num">Linie</th><th className="num">Quote</th><th className="num">Einsatz</th>
+                <tr><th>Status</th><th>Spiel</th><th>Anpfiff</th><th className="num">Linie</th><th className="num">Quote</th><th className="num">Einsatz</th>
                   <th>Ergebnis</th><th className="num">Profit</th><th className="num">summiert</th><th>festgehalten</th></tr>
               </thead>
               <tbody>
-                {[...x.picks].reverse().map((p) => (
+                {[...picks].reverse().map((p) => (
                   <Fragment key={p.game_id}>
                   <tr className={open === p.game_id ? "selected" : ""} onClick={() => setOpen(open === p.game_id ? null : p.game_id)} style={{ cursor: "pointer" }}>
+                    <td><StatusBadge status={p.status} /></td>
                     <td><Link to={`/spiele/${p.game_id}`} onClick={(e) => e.stopPropagation()}>{p.home} – {p.away}</Link></td>
                     <td className="small">{dateTime(p.start)}</td>
                     <td className="num">{fmt(p.line, 1)}</td>
@@ -245,13 +271,17 @@ function VerifyDetailPanel({ id, markets, details }: { id: number; markets: Reco
                     <td className="num">{fmt(p.cum, 2)}</td>
                     <td className="small muted">{dateTime(p.created_at + "Z")}</td>
                   </tr>
-                  {open === p.game_id && <tr className="expanded"><td colSpan={9}><GameMetrics gameId={p.game_id} details={details} markets={markets} /></td></tr>}
+                  {open === p.game_id && <tr className="expanded"><td colSpan={10}><GameMetrics gameId={p.game_id} details={details} markets={markets} /></td></tr>}
                   </Fragment>
                 ))}
               </tbody>
             </table>
             {x.picks.length === 0 && <div className="small muted">Noch keine Tipps – sobald ein kommendes Spiel passt, erscheint es hier.</div>}
             {x.picks.length > 0 && <div className="small muted" style={{ marginTop: 6 }}>Tipp anklicken für alle Metriken und Quoten des Spiels.</div>}
+          </div>
+          <div className="status-pair" style={{ marginTop: 12 }}>
+            <StrategyStatusView s={back.data} title="Status: ganze Strategie (Backtest)" />
+            <StrategyStatusView s={x.status} title="Status: nur echte Tipps" source="nur Tipps aus dem Verifikator" />
           </div>
         </>
       )}

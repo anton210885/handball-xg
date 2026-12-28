@@ -497,13 +497,15 @@ export type VerifyStats = {
   current_kind: "win" | "loss" | null; current: number; current_loss: number; current_win: number;
   max_loss: number; median_loss: number | null; max_win: number; median_win: number | null;
 };
-export type VerifyRow = VerifyStats & { curve: number[]; stake: number; status: Pick<StatusOverviewRow, "current" | "max" | "total" | "rows"> | null };
+/** Bilanz unter einem Status: 0 = Wette davor gewonnen, n = davor n× verloren, null = erster Tipp */
+export type VerifyByStatus = Pick<VerifyStats, "picks" | "settled" | "open" | "wins" | "losses" | "pushes" | "hit_rate" | "profit" | "roi" | "avg_odds"> & { status: number | null; curve: number[] };
+export type VerifyRow = VerifyStats & { by_status: VerifyByStatus[]; curve: number[]; stake: number; status: Pick<StatusOverviewRow, "current" | "max" | "total" | "rows"> | null };
 export type VerifyPick = {
   game_id: number; start: string; home: string; away: string; home_score: number | null; away_score: number | null;
   finished: boolean; market: string; line: number | null; odds: number; stake: number; created_at: string;
-  result: "win" | "loss" | "push" | null; profit: number | null; cum: number | null;
+  result: "win" | "loss" | "push" | null; profit: number | null; cum: number | null; status: number | null;
 };
-export type VerifyDetail = VerifyStats & { status: StrategyStatus; picks: VerifyPick[] };
+export type VerifyDetail = VerifyStats & { by_status: VerifyByStatus[]; status: StrategyStatus; picks: VerifyPick[] };
 export type VerifyGamePick = { strategy_id: number; name: string; market: string; line: number | null; odds: number; stake: number; result: "win" | "loss" | "push"; profit: number };
 export type VerifyGame = {
   game_id: number; start: string; home: string; away: string; home_score: number | null; away_score: number | null;

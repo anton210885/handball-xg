@@ -115,3 +115,20 @@ def test_status_shows_profit_of_next_tip_after_losses(db):
     s.query(StrategyPick).delete()
     s.commit()
     assert verify.overview(s)[0]["status"] is None  # noch keine Tipps
+
+
+def test_every_tip_carries_its_loss_status(db):
+    s, _ = db
+    s.query(StrategyPick).delete()
+    # Over 58,5: V, V, G, V – dann zwei Spiele fast gleichzeitig (das zweite kennt das erste nicht), eins offen
+    plan = [(1, 18, 25), (2, 18, 25), (3, 18, 32), (4, 18, 25), (5, 18, 25), (5, 19, 32), (6, 18, None)]
+    for i, (day, hour, goals) in enumerate(plan):
+        s.add(Game(id=20 + i, competition_id=1, start_moscow=datetime(2026, 10, day, hour), home_team_id=1, away_team_id=2,
+                   finished=goals is not None, home_score=goals, away_score=goals))
+        s.add(StrategyPick(strategy_id=1, game_id=20 + i, market="over", line=58.5, odds=2.0, stake=1))
+    s.commit()
+    d = verify.detail(s, 1)
+    assert [p["status"] for p in d["picks"]] == [None, 1, 2, 0, 1, 1, 0]
+    row = verify.overview(s)[0]
+    assert [(x["status"], x["settled"], x["open"], x["profit"]) for x in row["by_status"]] == [(None, 1, 0, -1), (0, 1, 1, -1), (1, 3, 0, -1), (2, 1, 0, 1)]
+    assert sum(x["profit"] for x in row["by_status"]) == row["profit"]

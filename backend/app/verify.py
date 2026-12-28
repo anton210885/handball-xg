@@ -177,6 +177,40 @@ def _summary(items: list[tuple[StrategyPick, Game]]) -> tuple[dict, list[dict]]:
     return summary, rows
 
 
+def loss_status(rows: list) -> list[int | None]:
+    """Status je Tipp: 0 = die Wette davor wurde gewonnen, n = davor n-mal in Folge verloren, None = noch keine Wette davor.
+
+    Es zählt nur, was vor Anpfiff schon feststand; zurück (Push) ändert den Status nicht. rows zeitlich sortiert."""
+    from datetime import timedelta
+    from .strategies import GAME_HOURS, STATUS_MAX
+    out, status, known = [], None, 0
+    for _, game, *_ in rows:
+        while known < len(rows) and rows[known][1].start_moscow + timedelta(hours=GAME_HOURS) <= game.start_moscow:
+            result = rows[known][2]
+            known += 1
+            if result == "win":
+                status = 0
+            elif result == "loss":
+                status = min((status or 0) + 1, STATUS_MAX)
+        out.append(status)
+    return out
+
+
+_STATUS_KEYS = ("picks", "settled", "open", "wins", "losses", "pushes", "hit_rate", "profit", "roi", "avg_odds")
+
+
+def by_status(rows: list) -> list[dict]:
+    """Bilanz der Tipps getrennt nach dem Status, unter dem sie gespielt wurden."""
+    groups: dict[int | None, list] = {}
+    for status, (pick, game, *_) in zip(loss_status(rows), rows):
+        groups.setdefault(status, []).append((pick, game))
+    out = []
+    for status in sorted(groups, key=lambda s: -1 if s is None else s):
+        summary, part = _summary(groups[status])
+        out.append({"status": status, **{k: summary[k] for k in _STATUS_KEYS}, "curve": [round(c, 3) for *_, r, _, c in part if r is not None]})
+    return out
+
+
 def tip_status(rows: list, stake: float) -> dict:
     """Ergebnis des nächsten echten Tipps nach n× verloren bzw. gewonnen – gleiche Zählung wie im Backtest."""
     from . import strategies
@@ -193,6 +227,7 @@ def overview(session: Session) -> list[dict]:
     for s in session.scalars(select(Strategy).where(Strategy.archived.isnot(True)).order_by(Strategy.name)):
         summary, rows = _summary(by_strategy.get(s.id, []))
         out.append({"id": s.id, "name": s.name, "market": s.market, "stake": s.stake or 1.0, **summary,
+                    "by_status": by_status(rows),
                     "status": compact_status(tip_status(rows, s.stake or 1.0)),
                     "curve": [round(c, 3) for *_, r, _, c in rows if r is not None]})
     return out
@@ -207,9 +242,10 @@ def detail(session: Session, strategy_id: int) -> dict | None:
         "game_id": g.id, "start": g.start_moscow.isoformat(), "home": g.home_team.name, "away": g.away_team.name,
         "home_score": g.home_score, "away_score": g.away_score, "finished": g.finished,
         "market": p.market, "line": p.line, "odds": p.odds, "stake": p.stake,
-        "created_at": p.created_at.isoformat(), "result": result, "profit": profit if result else None, "cum": cum,
-    } for p, g, result, profit, cum in rows]
-    return {"id": s.id, "name": s.name, "market": s.market, **summary, "status": tip_status(rows, s.stake or 1.0), "picks": picks}
+        "created_at": p.created_at.isoformat(), "result": result, "profit": profit if result else None, "cum": cum, "status": status,
+    } for (p, g, result, profit, cum), status in zip(rows, loss_status(rows))]
+    return {"id": s.id, "name": s.name, "market": s.market, **summary, "status": tip_status(rows, s.stake or 1.0),
+            "by_status": by_status(rows), "picks": picks}
 
 
 def settled_games(session: Session, strategy_id: int | None = None) -> list[dict]:
