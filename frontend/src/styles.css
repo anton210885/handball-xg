@@ -516,3 +516,5 @@ td .tip-line.tip-variant { white-space: normal; min-width: 210px; }
 .status-badge.s1 { background: color-mix(in srgb, var(--bad) 18%, var(--panel)); color: var(--bad); }
 .verify-table td:first-child { white-space: normal; min-width: 130px; max-width: 340px; }
 #verify-detail, #verify-overview { scroll-margin-top: 64px; }
+.status-profit { margin: 1px 0; }
+.status-profit .status-badge { min-width: 18px; padding: 0 5px; margin-right: 2px; }

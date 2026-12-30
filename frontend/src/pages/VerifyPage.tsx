@@ -8,7 +8,7 @@ import ConflictsPanel from "../components/ConflictsPanel";
 import { dateTime, fmt, pct } from "../labels";
 import { useLoad } from "../useLoad";
 import { usePersistentState } from "../usePersistentState";
-import StatusBar, { StatusBadge, StatusChoice, statusText } from "../components/StatusBar";
+import StatusBar, { statusNow, StatusBadge, StatusChoice, statusText } from "../components/StatusBar";
 import { StatusExplorer } from "../components/StatusFilter";
 import StrategyStatusView from "../components/StrategyStatusView";
 
@@ -28,6 +28,14 @@ function Streak({ s }: { s: VerifyStats }) {
   return s.current_kind === "loss"
     ? <span className="neg">{s.current} ohne Gewinn</span>
     : <span className="pos">{s.current} {s.current === 1 ? "Gewinn" : "Gewinne"}</span>;
+}
+
+/** Profit der Tipps, die bisher unter dem jetzigen Status der Strategie gespielt wurden. */
+function NowProfit({ r }: { r: VerifyRow }) {
+  const now = statusNow(r);
+  const x = now === null ? undefined : r.by_status.find((b) => b.status === now && b.settled > 0);
+  if (!x) return <span className="muted">–</span>;
+  return <><b className={x.profit > 0 ? "pos" : x.profit < 0 ? "neg" : ""}>{x.profit > 0 ? "+" : ""}{fmt(x.profit, 2)}</b><div className="tiny muted">{x.wins}–{x.losses}</div></>;
 }
 
 export default function VerifyPage() {
@@ -139,6 +147,7 @@ export default function VerifyPage() {
             <tr>
               {head("name", "Strategie", undefined, false)}
               <th className="num" title="Unter diesem Status wird der nächste Tipp gespielt">Status jetzt</th>
+              <th className="num" title="Bisheriger Profit der Tipps, die unter diesem Status gespielt wurden">Profit dabei</th>
               <th>Markt</th>
               {head("settled", "Tipps", "abgerechnet (offen)")}
               <th className="num">G / V / Z</th>
@@ -160,7 +169,8 @@ export default function VerifyPage() {
             {rows.map((r) => (
               <tr key={r.id} className={picked === r.id ? "selected" : ""} onClick={() => choose(r.id)} style={{ cursor: "pointer" }}>
                 <td>{r.name || <span className="muted">(ohne Namen)</span>}</td>
-                <td className="num"><StatusBadge status={r.current_kind ? r.current_loss : null} /></td>
+                <td className="num"><StatusBadge status={statusNow(r)} /></td>
+                <td className="num"><NowProfit r={r} /></td>
                 <td className="small">{markets[r.market] ?? r.market}</td>
                 <td className="num">{r.settled}{r.open ? <span className="muted"> ({r.open})</span> : null}</td>
                 <td className="num">{r.wins} / {r.losses} / {r.pushes}</td>

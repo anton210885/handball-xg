@@ -1,4 +1,4 @@
-import { VerifyByStatus } from "../api";
+import { TelegramStrategy, VerifyByStatus, VerifyRow } from "../api";
 import { fmt } from "../labels";
 
 export type StatusChoice = "all" | number;
@@ -11,6 +11,26 @@ export const statusText = (n: number) => (n === 0 ? "Wette davor gewonnen" : `da
 export function StatusBadge({ status }: { status: number | null }) {
   if (status === null) return <span className="status-badge" title="erster Tipp, noch keine Wette davor">–</span>;
   return <span className={`status-badge ${status ? "s1" : "s0"}`} title={statusText(status)}>{status}{status === MAX ? "+" : ""}</span>;
+}
+
+/** Status, unter dem der nächste Tipp der Strategie gespielt wird; null = noch nichts abgerechnet. */
+export const statusNow = (r: Pick<VerifyRow, "current_kind" | "current_loss"> | undefined) => (r?.current_kind ? Math.min(r.current_loss, MAX) : null);
+
+/** Status jetzt und der bisherige Profit unter genau diesem Status: echte Tipps und Backtest. */
+export function StatusProfit({ record, light }: { record: VerifyRow | undefined; light: TelegramStrategy | undefined }) {
+  const back = light?.status;
+  const real = statusNow(record);
+  const now = real ?? (back ? (back.kind === "win" ? 0 : Math.min(back.length, MAX)) : null);  // ohne echte Tipps: Stand im Backtest
+  if (now === null) return null;
+  const tips = record?.by_status.find((x) => x.status === now && x.settled > 0);
+  const all = now === 0 ? back?.after_win : back?.after_losses?.find((x) => x.length === now);
+  const part = (x: { profit: number; wins: number; losses: number } | null | undefined) => (x
+    ? <><b className={tone(x.profit)}>{x.profit > 0 ? "+" : ""}{fmt(x.profit, 2)}</b> ({x.wins}–{x.losses})</> : <>–</>);
+  return (
+    <div className="tiny league-line status-profit" title={`Status ${now}: ${statusText(now)}${real === null ? " (laut Backtest, noch keine echten Tipps)" : ""}\nBisheriger Profit der Wetten, die unter genau diesem Status gespielt wurden (gewonnen–verloren)`}>
+      Status <StatusBadge status={now} /> <span className="muted">· echte Tipps</span> {part(tips)} <span className="muted">· Backtest</span> {part(all)}
+    </div>
+  );
 }
 
 /** Leiste Alle · 0 · 1 · 2 … mit Profit und Zahl der Tipps je Status; Klick filtert. */

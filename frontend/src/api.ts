@@ -327,7 +327,7 @@ export type HapiQueue = {
 export type LeagueResult = { bets: number; wins: number; losses: number; pushes: number; hit_rate: number | null; profit: number; roi: number | null };
 export type TelegramStrategy = {
   id: number; name: string; market: string; light: string; roi: number | null; bets: number; goals?: GoalStats | null;
-  status?: { kind: "win" | "loss"; length: number; max: number; after: AfterStreak | null; after_losses?: (AfterStreak & { length: number })[] } | null;
+  status?: { kind: "win" | "loss"; length: number; max: number; after: AfterStreak | null; after_win?: AfterStreak | null; after_losses?: (AfterStreak & { length: number })[] } | null;
   leagues?: Record<string, LeagueResult & { seasons: (LeagueResult & { season: string })[] }>; selected: boolean; sent: boolean;
 };
 

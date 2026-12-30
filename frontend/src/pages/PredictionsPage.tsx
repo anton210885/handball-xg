@@ -9,6 +9,7 @@ import { usePersistentState } from "../usePersistentState";
 import { MissingLinesNotice } from "../components/MissingLines";
 import { GoalLine } from "../components/GoalStatsView";
 import StageTag from "../components/StageTag";
+import { StatusProfit } from "../components/StatusBar";
 import StrategyPopup from "../components/StrategyPopup";
 
 const SOURCE: Record<string, string> = {
@@ -167,7 +168,7 @@ function StatusLine({ light }: { light: Light }) {
   const a = st.after;
   return (
     <div className="tiny" title="Backtest über alle beendeten Spiele. „Danach bisher“ = Ergebnis der jeweils nächsten Wette nach einer gleich langen Serie">
-      Status: <b className={st.kind === "win" ? "pos" : "neg"}>{st.length}× {st.kind === "win" ? "gewonnen" : "verloren"}</b>
+      Serie im Backtest: <b className={st.kind === "win" ? "pos" : "neg"}>{st.length}× {st.kind === "win" ? "gewonnen" : "verloren"}</b>
       {a ? <> · danach bisher {a.wins}–{a.losses}, <b className={sign(a.profit)}>{money(a.profit)}</b>
         {a.roi !== null && <> · ROI {(a.roi * 100).toFixed(1)} %</>} <span className="muted">({a.bets} {a.bets === 1 ? "Wette" : "Wetten"}{a.bets < 30 ? ", wenig" : ""})</span></>
         : <span className="muted"> · so eine Serie gab es vor einer Wette noch nie</span>}
@@ -294,6 +295,7 @@ function TipLine({ h, g, light, record, onStrategy, showName = true }: { h: Hit;
       {light?.sent && <span title="kommt per Telegram"> 📨</span>}
       <span className="muted tiny tip-name"> #{h.id}{showName ? ` ${h.name}` : ""}</span>
       {rec && showName && <span className="tiny tip-rec"> · <span className={sign(record?.profit)}>{rec}</span></span>}
+      <StatusProfit record={record} light={light} />
       <LeagueLine light={light} g={g} />
     </button>
   );
@@ -310,6 +312,7 @@ function Tips({ g, lights, records, onStrategy, showName = true }: { g: PredGame
             <button key={v.id} className="tip-line tip-variant" onClick={() => onStrategy(v.id)}
               title={`#${v.id} ${v.name}\nVariante von #${h.id}: ${above.full}\nDieselbe Wette, kein zusätzlicher Tipp`}>
               <span className="tiny">↳ <Dot light={lights[v.id]} /> auch #{v.id}{lights[v.id]?.sent ? " 📨" : ""} <span className="muted">{above.text}</span></span>
+              <StatusProfit record={records[v.id]} light={lights[v.id]} />
               <LeagueLine light={lights[v.id]} g={g} />
             </button>
           ))}
@@ -437,6 +440,7 @@ function StrategyView({ games, days, comp, lights, records, onStrategy }: {
                     {rec.open ? ` · ${rec.open} offen` : ""}</>
                 ) : <span className="muted">Verifikator: noch keine abgerechneten Tipps</span>}
               </div>
+              <StatusProfit record={rec} light={l} />
               <StatusLine light={l} />
               <GoalLine g={l?.goals} />
             </button>
